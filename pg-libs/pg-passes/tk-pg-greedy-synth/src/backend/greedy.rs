@@ -1,11 +1,15 @@
-//! A greedy heuristic implementation of the `TQECostBackend` trait.
+//! A greedy heuristic implementation of the `TQESelectionBackend` trait.
 
-use super::{CostKernel, TQECostBackend, WeightedSumStrategy};
+use super::{CostKernel, TQESelectionBackend, WeightedSumStrategy};
+use crate::frontier::GateCandidate;
 use crate::packed_pg_slice::{Packed2QSlice, PackedOpMeta, PackedPGSlice, SliceIndex};
 use crate::tqe::TQE;
 use std::collections::HashMap;
 use tk_pg_bitpacked::u8_tqe_to_u64;
 use tk_pg_qm_tableau::Tableau;
+
+const DEPTH_WEIGHT: f64 = 0.3;
+const MAX_SELECTION_CANDIDATES: usize = 5;
 
 /// Stores cost metadata for a slice.
 struct GreedyCostMetadata {
@@ -59,8 +63,12 @@ impl GreedyCostMetadata {
     }
 }
 
-/// A greedy heuristic implementation of the `TQECostBackend` trait.
-pub(crate) struct GreedyCostBackend<K, W>
+/// A greedy TQE selection policy balancing weight reduction and circuit depth.
+///
+/// Scores candidates by weighted reduction, with exponentially decreasing
+/// weights across successive commuting sets. Selects among the leading
+/// candidates by combining normalized weighted cost and projected depth.
+pub(crate) struct WeightedCostBackend<K, W>
 where
     K: CostKernel,
     W: WeightedSumStrategy,
@@ -70,7 +78,7 @@ where
     metadata: GreedyCostMetadata,
 }
 
-impl<K, W> GreedyCostBackend<K, W>
+impl<K, W> WeightedCostBackend<K, W>
 where
     K: CostKernel,
     W: WeightedSumStrategy,
@@ -142,7 +150,7 @@ fn clip_last_words(increases: &mut [u64], decreases: &mut [u64], last_chunk_mask
     *last_decrease &= last_chunk_mask;
 }
 
-impl<K, W> TQECostBackend for GreedyCostBackend<K, W>
+impl<K, W> TQESelectionBackend for WeightedCostBackend<K, W>
 where
     K: CostKernel,
     W: WeightedSumStrategy,
@@ -185,5 +193,72 @@ where
             gate_z_q1,
             gate_x_q1,
         ) as f64
+    }
+
+    fn select_candidate(
+        &self,
+        candidates: impl Iterator<Item = GateCandidate>,
+        qubit_depth: &[u64],
+    ) -> GateCandidate {
+        // Preserve the existing cost and depth policy over the cheapest five gates.
+        let mut shortlist = Vec::with_capacity(MAX_SELECTION_CANDIDATES);
+        shortlist.extend(candidates.take(MAX_SELECTION_CANDIDATES));
+        let candidates = shortlist;
+        assert!(!candidates.is_empty(), "no valid candidates found");
+
+        let depths: Vec<_> = candidates
+            .iter()
+            .map(|candidate| {
+                let tqe = candidate.gate.tqe;
+                qubit_depth[tqe.q0].max(qubit_depth[tqe.q1]) + 1
+            })
+            .collect();
+
+        // Normalisation based on the minimum and maximum gate costs and depths.
+        let mut minimum_depth = u64::MAX;
+        let mut maximum_depth = 0;
+        let mut minimum_depth_index = 0;
+        let mut minimum_gate_cost = f64::INFINITY;
+        let mut maximum_gate_cost = f64::NEG_INFINITY;
+        let mut minimum_gate_cost_index = 0;
+
+        for (index, candidate) in candidates.iter().enumerate() {
+            if candidate.cost < minimum_gate_cost {
+                minimum_gate_cost = candidate.cost;
+                minimum_gate_cost_index = index;
+            }
+            maximum_gate_cost = maximum_gate_cost.max(candidate.cost);
+        }
+        for (index, depth) in depths.iter().copied().enumerate() {
+            if depth < minimum_depth {
+                minimum_depth = depth;
+                minimum_depth_index = index;
+            }
+            maximum_depth = maximum_depth.max(depth);
+        }
+
+        let gate_cost_range = maximum_gate_cost - minimum_gate_cost;
+        let depth_range = maximum_depth - minimum_depth;
+        let best_index = if gate_cost_range.abs() <= 1e-8 {
+            minimum_depth_index
+        } else if depth_range == 0 {
+            minimum_gate_cost_index
+        } else {
+            candidates
+                .iter()
+                .zip(&depths)
+                .enumerate()
+                // Selection is based on the weighted sum of normalised gate cost and depth.
+                .map(|(index, (candidate, depth))| {
+                    let normalised_gate = (candidate.cost - minimum_gate_cost) / gate_cost_range;
+                    let normalised_depth = (*depth - minimum_depth) as f64 / depth_range as f64;
+                    (index, normalised_gate + DEPTH_WEIGHT * normalised_depth)
+                })
+                .min_by(|(_, left), (_, right)| left.partial_cmp(right).unwrap())
+                .unwrap()
+                .0
+        };
+
+        candidates[best_index].clone()
     }
 }

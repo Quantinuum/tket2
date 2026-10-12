@@ -1,6 +1,6 @@
 use super::ParallelMode;
 use crate::backend::{
-    CostKernel, ExpandedSparseWeightedSum, GreedyCostBackend, GroupedWeightedSum, ScalarBackend,
+    CostKernel, ExpandedSparseWeightedSum, GroupedWeightedSum, ScalarBackend, WeightedCostBackend,
     WeightedSumStrategy,
 };
 #[cfg(feature = "unstable_simd")]
@@ -126,7 +126,7 @@ where
     if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
         Reducer::new(
             packed_backend,
-            GreedyCostBackend::new(packed_backend, GroupedWeightedSum::default()),
+            WeightedCostBackend::new(packed_backend, GroupedWeightedSum::default()),
             window_size,
             pool_size,
             top_up_size,
@@ -138,7 +138,7 @@ where
     } else {
         Reducer::new(
             packed_backend,
-            GreedyCostBackend::new(packed_backend, expanded_weighted_sum),
+            WeightedCostBackend::new(packed_backend, expanded_weighted_sum),
             window_size,
             pool_size,
             top_up_size,

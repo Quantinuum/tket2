@@ -13,8 +13,8 @@
 //! ├── PackedBackend
 //! │   └── applies the selected TQE
 //! │
-//! └── TQECostBackend
-//!     └── GreedyCostBackend<K, W>
+//! └── TQESelectionBackend
+//!     └── WeightedCostBackend<K, W>
 //!         ├── CostKernel K
 //!         │   └── produces increase and decrease masks
 //!         └── WeightedSumStrategy W
@@ -100,7 +100,7 @@ mod simd;
 mod tqe_cost;
 mod weighted_sum;
 
-pub(crate) use greedy::GreedyCostBackend;
+pub(crate) use greedy::WeightedCostBackend;
 pub(crate) use scalar::ScalarBackend;
 #[cfg(feature = "unstable_simd")]
 pub(crate) use simd::SimdBackend;
@@ -165,12 +165,13 @@ pub(crate) trait CostKernel {
     ) -> i64;
 }
 
+use crate::frontier::GateCandidate;
 use crate::packed_pg_slice::{PackedPGSlice, SliceIndex};
 use crate::tqe::TQE;
 use tk_pg_qm_tableau::Tableau;
 
-/// Interface for a TQE cost backend.
-pub(crate) trait TQECostBackend {
+/// Scores TQE candidates and owns the final selection policy.
+pub(crate) trait TQESelectionBackend {
     /// Updates the backend state for the given packed slice.
     fn update(&mut self, slice: &PackedPGSlice);
 
@@ -179,6 +180,13 @@ pub(crate) trait TQECostBackend {
 
     /// Computes the TQE cost for the given tableau.
     fn tqe_tableau_cost(&self, tableau: &Tableau, tqe: TQE) -> f64;
+
+    /// Chooses a candidate from the ordered valid candidates using current depths.
+    fn select_candidate(
+        &self,
+        candidates: impl Iterator<Item = GateCandidate>,
+        qubit_depth: &[u64],
+    ) -> GateCandidate;
 }
 
 #[cfg(test)]

@@ -1,5 +1,17 @@
 use super::*;
-use crate::{backend::ScalarBackend, packed_pg_slice::PackedPGSlice};
+use crate::{
+    backend::{ExpandedSparseWeightedSum, ScalarBackend, TQESelectionBackend, WeightedCostBackend},
+    frontier::Frontier,
+    packed_pg_slice::PackedPGSlice,
+};
+use rand::{SeedableRng, rngs::StdRng};
+
+fn select_candidate(pool: &GatePool, frontier: &Frontier, depth: &[u64]) -> GateCandidate {
+    WeightedCostBackend::new(ScalarBackend, ExpandedSparseWeightedSum::default()).select_candidate(
+        pool.candidates(|index| frontier.is_least_cost(index)),
+        depth,
+    )
+}
 use tk_pg_core::{Op, Pauli, RotationData};
 
 fn sample_frontier() -> Frontier {
@@ -33,7 +45,7 @@ fn sample_frontier_3q() -> Frontier {
 #[test]
 fn test_insert() {
     let frontier = sample_frontier();
-    let mut rng = rand::rng();
+    let mut rng = StdRng::seed_from_u64(7);
     let gates = frontier.sample_gates(50, &mut rng);
     let pool = GatePool::new(4);
     pool.insert(gates[0], -1.0, None);
@@ -46,7 +58,7 @@ fn test_insert() {
 #[should_panic(expected = "no valid candidates found")]
 fn test_invalidation() {
     let frontier = sample_frontier();
-    let mut rng = rand::rng();
+    let mut rng = StdRng::seed_from_u64(7);
     let gates = frontier.sample_gates(50, &mut rng);
     let mut pool = GatePool::new(4);
     pool.insert(gates[0], -1.0, None);
@@ -58,7 +70,7 @@ fn test_invalidation() {
 #[test]
 fn test_ranking() {
     let frontier = sample_frontier();
-    let mut rng = rand::rng();
+    let mut rng = StdRng::seed_from_u64(7);
     let gates = frontier.sample_gates(50, &mut rng);
     let pool = GatePool::new(4);
     pool.insert(gates[0], -2.0, None);
@@ -70,7 +82,7 @@ fn test_ranking() {
 #[test]
 fn test_depth() {
     let frontier = sample_frontier_3q();
-    let mut rng = rand::rng();
+    let mut rng = StdRng::seed_from_u64(7);
     let gates = frontier.sample_gates(50, &mut rng);
     let pool = GatePool::new(4);
     for (q0, q1) in [(0, 1), (0, 2), (1, 2)] {

@@ -7,10 +7,10 @@ GreedySynthPass or GreedySynthSimdPass
 └── Reducer<P, C>
     ├── uses PackedPGSlice
     ├── uses Frontier
-    ├── uses GatePool
+    │   └── owns GatePool
     ├── P: PackedBackend
-    └── C: TQECostBackend
-        └── GreedyCostBackend<K, W>
+    └── C: TQESelectionBackend
+        └── WeightedCostBackend<K, W>
             ├── K: CostKernel
             └── W: WeightedSumStrategy
 ```
@@ -35,13 +35,14 @@ type is used to update packed data and to calculate raw cost changes.
 ### `Reducer<P, C>`
 
 `Reducer` runs the synthesis. `P` updates the packed data and `C` scores
-two qubit entangling (TQE) gate candidates.
+and selects two qubit entangling (TQE) gate candidates.
 
 > [!NOTE]
 > The TQE gates are XX, XY, XZ, YY, YZ and ZZ. Each can be obtained by
 > conjugating the CX gate with local Clifford gates.
 
-The reducer creates a `PackedPGSlice`, a `Frontier` and a `GatePool`.
+The reducer creates a `PackedPGSlice` and a `Frontier`. The frontier owns its
+`GatePool`, including candidate validity and lifetime management.
 
 It loads commuting sets into the lookahead slice, reduces the first visible set
 and appends the resulting gates to the output graph. It also handles black boxes
@@ -82,11 +83,13 @@ Stale candidates can then be discarded lazily without scanning the whole pool.
 `GatePool` chooses between candidates using their calculated cost and projected
 TQE depth.
 
-### `GreedyCostBackend<K, W>`
+### `WeightedCostBackend<K, W>`
 
-`GreedyCostBackend` implements `TQECostBackend` by combining `K` and `W`. `K`
+`WeightedCostBackend` implements `TQESelectionBackend` by combining `K` and `W`. `K`
 generates raw cost change masks and `W` turns those masks into a weighted cost.
-The backend also stores weights for black boxes and the trailing tableau.
+The backend also stores weights for black boxes and the trailing tableau. Its
+required `select_candidate` method compares the cheapest five valid candidates
+using their normalized cost and projected TQE depth, with a depth weight of 0.3.
 
 ```text
 packed Z and X bits
@@ -111,7 +114,7 @@ packed Z and X bits
 | `PackedBackend` | Applies tableau operations and TQEs to packed Pauli data | `ScalarBackend`, `SimdBackend` |
 | `CostKernel` | Calculates increase and decrease masks for a TQE candidate | `ScalarBackend`, `SimdBackend` |
 | `WeightedSumStrategy` | Prepares slice weights and combines the cost masks | `ExpandedSparseWeightedSum`, `ExpandedSimdWeightedSum`, `GroupedWeightedSum` |
-| `TQECostBackend` | Calculates the full cost of TQE candidates | `GreedyCostBackend<K, W>` |
+| `TQESelectionBackend` | Scores TQE candidates and selects the final candidate | `WeightedCostBackend<K, W>` |
 
 The expanded strategies store one weight for each packed position.
 `ExpandedSparseWeightedSum` visits only the set bits in each mask, while
@@ -127,12 +130,13 @@ in each group.
    prepares weights for the current slice.
 4. Operations with zero cost are removed and converted to output gates.
 5. `Frontier` samples candidate TQEs from the lowest nonzero cost bucket.
-6. `TQECostBackend` scores each candidate up to its stopping point and
+6. `TQESelectionBackend` scores each candidate up to its stopping point and
    `GatePool` stores the scored candidates.
-7. The best candidate is selected using its cost and expected TQE depth.
-8. `PackedPGSlice` and `Frontier` apply the selected TQE, and `GatePool`
+7. The backend selects from `frontier.candidates()` using cost and projected
+   TQE depth, then the reducer removes the selected candidate through the frontier.
+8. `PackedPGSlice` and `Frontier` apply the selected TQE. The frontier
    invalidates candidates that touch the changed qubits.
 9. These steps repeat until the current set is complete, then the packed slice
    advances to the next set.
 10. The remaining Clifford tableau is reduced with the same `Frontier`,
-    `GatePool`, `PackedBackend` and `TQECostBackend` types.
+    `GatePool`, `PackedBackend` and `TQESelectionBackend` types.

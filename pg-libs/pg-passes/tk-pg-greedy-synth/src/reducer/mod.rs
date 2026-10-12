@@ -1,10 +1,6 @@
 //! Windowed greedy reduction of canonical Pauli graph operation sets.
 
-mod gate_pool;
-
-pub(crate) use gate_pool::{GatePool, select_candidate};
-
-use crate::backend::TQECostBackend;
+use crate::backend::TQESelectionBackend;
 use crate::frontier::Frontier;
 use crate::packed_pg_slice::{PackedBackend, PackedOpMeta, PackedPGSlice};
 use crate::synthesis::{ParallelMode, synthesise_tableau};
@@ -30,7 +26,7 @@ pub(crate) struct Reducer<P, C> {
 impl<P, C> Reducer<P, C>
 where
     P: PackedBackend,
-    C: TQECostBackend + Sync,
+    C: TQESelectionBackend + Sync,
 {
     pub(crate) fn new(
         packed_backend: P,
@@ -80,7 +76,6 @@ where
 
         let mut slice = PackedPGSlice::new(n_qubits);
         let mut frontier = Frontier::new(n_qubits);
-        let mut pool = GatePool::new(n_qubits);
         let mut output = PauliGraph::new(n_qubits);
         let mut rng = StdRng::seed_from_u64(self.seed);
         let mut next_input = 0;
@@ -102,7 +97,6 @@ where
                 self.reduce_front_set(
                     &mut slice,
                     &mut frontier,
-                    &mut pool,
                     &mut output,
                     qubit_depth,
                     &mut rng,
@@ -172,7 +166,6 @@ where
         &mut self,
         slice: &mut PackedPGSlice,
         frontier: &mut Frontier,
-        pool: &mut GatePool,
         output: &mut PauliGraph,
         qubit_depth: &mut [u64],
         rng: &mut StdRng,
@@ -241,7 +234,7 @@ where
                 }
             }
             FrontSetKind::Ordinary => {
-                self.reduce_ordinary_set(slice, frontier, pool, output, qubit_depth, rng)
+                self.reduce_ordinary_set(slice, frontier, output, qubit_depth, rng)
             }
         }
         slice.progress_set();
@@ -257,7 +250,6 @@ where
         &mut self,
         slice: &mut PackedPGSlice,
         frontier: &mut Frontier,
-        pool: &mut GatePool,
         output: &mut PauliGraph,
         qubit_depth: &mut [u64],
         rng: &mut StdRng,
@@ -265,8 +257,6 @@ where
         assert!(frontier.is_empty());
         frontier.rebuild(slice);
         self.cost_backend.update(slice);
-        pool.clear();
-        debug_assert!(pool.is_empty());
 
         loop {
             let emissions = frontier.pop_ops();
@@ -283,15 +273,17 @@ where
             } else {
                 self.top_up_size
             };
-            self.sample_packed_candidates(slice, frontier, pool, sample_count, rng);
-            let selected = select_candidate(pool, frontier, qubit_depth);
+            self.sample_packed_candidates(slice, frontier, sample_count, rng);
+            let selected = self
+                .cost_backend
+                .select_candidate(frontier.candidates(), qubit_depth);
+            frontier.remove_candidate(&selected);
             let tqe = selected.gate.tqe;
             let stop = selected.stop.expect("packed candidate has no stop point");
             update_depth(qubit_depth, tqe);
             output.add_op(tqe_op(tqe));
             slice.apply_tqe(tqe, stop, &self.packed_backend);
             frontier.apply_tqe(tqe);
-            pool.invalidate(tqe);
         }
     }
 
@@ -301,7 +293,6 @@ where
         &self,
         slice: &PackedPGSlice,
         frontier: &Frontier,
-        pool: &GatePool,
         count: usize,
         rng: &mut StdRng,
     ) {
@@ -310,7 +301,7 @@ where
         let insert = |gate: &crate::frontier::FrontierReductionGate| {
             let stop = slice.stop_point(gate.tqe);
             let cost = cost_backend.tqe_cost(slice, gate.tqe, stop);
-            pool.insert(*gate, cost, Some(stop));
+            frontier.insert_candidate(*gate, cost, Some(stop));
         };
         if self
             .parallel_mode

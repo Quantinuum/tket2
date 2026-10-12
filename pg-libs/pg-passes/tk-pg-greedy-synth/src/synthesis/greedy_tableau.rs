@@ -1,9 +1,8 @@
 use super::ParallelMode;
 use super::common::{progress_bar, tqe_op, update_depth};
-use crate::backend::TQECostBackend;
+use crate::backend::TQESelectionBackend;
 use crate::frontier::{Frontier, FrontierReductionGate, ReducedTableauPair};
 use crate::packed_pg_slice::PackedBackend;
-use crate::reducer::{GatePool, select_candidate};
 use rand::{SeedableRng, rngs::StdRng};
 use rayon::prelude::*;
 use tk_pg_bitpacked::{X_U8, Y_U8, Z_U8};
@@ -23,14 +22,13 @@ pub(crate) fn synthesise_tableau<P, C>(
 ) -> PauliGraph
 where
     P: PackedBackend,
-    C: TQECostBackend + Sync,
+    C: TQESelectionBackend + Sync,
 {
     let n_qubits = tableau.get_n_qubits();
     assert!(n_qubits > 0);
     assert_eq!(qubit_depth.len(), n_qubits);
     let mut output = PauliGraph::new(n_qubits);
     let mut frontier = Frontier::from_tableau(&tableau);
-    let mut pool = GatePool::new(n_qubits);
     let mut rng = StdRng::seed_from_u64(seed);
     let mut reduced_pairs = Vec::with_capacity(n_qubits);
     let progress = progress_bar(enable_progress, n_qubits);
@@ -58,18 +56,17 @@ where
             &tableau,
             cost_backend,
             &frontier,
-            &pool,
             sample_count,
             &mut rng,
             parallel_mode,
         );
-        let selected = select_candidate(&pool, &frontier, qubit_depth);
+        let selected = cost_backend.select_candidate(frontier.candidates(), qubit_depth);
+        frontier.remove_candidate(&selected);
         let tqe = selected.gate.tqe;
         update_depth(qubit_depth, tqe);
         output.add_op(tqe_op(tqe));
         packed_backend.apply_tqe_to_tableau(&mut tableau, tqe);
         frontier.apply_tqe(tqe);
-        pool.invalidate(tqe);
     }
 
     if let Some(progress) = progress {
@@ -79,11 +76,10 @@ where
     output
 }
 
-fn sample_tableau_candidates<C: TQECostBackend + Sync>(
+fn sample_tableau_candidates<C: TQESelectionBackend + Sync>(
     tableau: &Tableau,
     cost_backend: &C,
     frontier: &Frontier,
-    pool: &GatePool,
     count: usize,
     rng: &mut StdRng,
     parallel_mode: ParallelMode,
@@ -91,7 +87,7 @@ fn sample_tableau_candidates<C: TQECostBackend + Sync>(
     let gates = frontier.sample_gates(count, rng);
     let insert = |gate: &FrontierReductionGate| {
         let cost = cost_backend.tqe_tableau_cost(tableau, gate.tqe);
-        pool.insert(*gate, cost, None);
+        frontier.insert_candidate(*gate, cost, None);
     };
     if parallel_mode.should_use_parallel(tableau.get_n_qubits() * 2, gates.len()) {
         gates.par_iter().for_each(insert);
