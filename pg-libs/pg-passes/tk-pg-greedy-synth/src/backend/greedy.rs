@@ -8,9 +8,6 @@ use std::collections::HashMap;
 use tk_pg_bitpacked::u8_tqe_to_u64;
 use tk_pg_qm_tableau::Tableau;
 
-const DEPTH_WEIGHT: f64 = 0.3;
-const MAX_SELECTION_CANDIDATES: usize = 5;
-
 /// Stores cost metadata for a slice.
 struct GreedyCostMetadata {
     black_box_weights: HashMap<SliceIndex, f64>,
@@ -30,13 +27,8 @@ impl GreedyCostMetadata {
     /// Rebuilds the black box weights and trailing tableau weight for the
     /// current slice.
     ///
-    /// Each later commuting set is discounted by `ALPHA = 0.588`. This quality
-    /// tuning heuristic is inherited from the [original implementation] and
-    /// should only change with representative benchmarks and an output quality
-    /// comparison.
-    ///
-    /// [original implementation]: https://docs.quantinuum.com/tket/api-docs/passes.html#pytket.passes.GreedyPauliSimp
-    fn rebuild(&mut self, slice: &PackedPGSlice) {
+    /// Each later commuting set is discounted by `set_discount`.
+    fn rebuild(&mut self, slice: &PackedPGSlice, set_discount: f64) {
         assert!(!slice.is_empty(), "cannot build weights for empty slice");
 
         self.black_box_weights.clear();
@@ -56,7 +48,7 @@ impl GreedyCostMetadata {
                     }
                 }
             }
-            current_weight *= super::ALPHA;
+            current_weight *= set_discount;
         }
 
         self.tableau_weight = current_weight;
@@ -76,6 +68,9 @@ where
     kernel: K,
     weighted_sum: W,
     metadata: GreedyCostMetadata,
+    set_discount: f64,
+    depth_weight: f64,
+    max_selection_candidates: usize,
 }
 
 impl<K, W> WeightedCostBackend<K, W>
@@ -83,11 +78,32 @@ where
     K: CostKernel,
     W: WeightedSumStrategy,
 {
-    pub(crate) fn new(kernel: K, weighted_sum: W) -> Self {
+    pub(crate) fn new(
+        kernel: K,
+        weighted_sum: W,
+        set_discount: f64,
+        depth_weight: f64,
+        max_selection_candidates: usize,
+    ) -> Self {
+        assert!(
+            (0.0..=1.0).contains(&set_discount),
+            "set discount must be between zero and one"
+        );
+        assert!(
+            depth_weight.is_finite() && depth_weight >= 0.0,
+            "depth weight must be finite and nonnegative"
+        );
+        assert!(
+            max_selection_candidates > 0,
+            "selection candidate limit must be positive"
+        );
         Self {
             kernel,
             weighted_sum,
             metadata: GreedyCostMetadata::new(),
+            set_discount,
+            depth_weight,
+            max_selection_candidates,
         }
     }
 
@@ -156,8 +172,8 @@ where
     W: WeightedSumStrategy,
 {
     fn update(&mut self, slice: &PackedPGSlice) {
-        self.weighted_sum.prepare(slice);
-        self.metadata.rebuild(slice);
+        self.weighted_sum.prepare(slice, self.set_discount);
+        self.metadata.rebuild(slice, self.set_discount);
     }
 
     fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> f64 {
@@ -200,9 +216,9 @@ where
         candidates: impl Iterator<Item = GateCandidate>,
         qubit_depth: &[u64],
     ) -> GateCandidate {
-        // Preserve the existing cost and depth policy over the cheapest five gates.
-        let mut shortlist = Vec::with_capacity(MAX_SELECTION_CANDIDATES);
-        shortlist.extend(candidates.take(MAX_SELECTION_CANDIDATES));
+        // Compare cost and depth across the cheapest candidates.
+        let mut shortlist = Vec::with_capacity(self.max_selection_candidates);
+        shortlist.extend(candidates.take(self.max_selection_candidates));
         let candidates = shortlist;
         assert!(!candidates.is_empty(), "no valid candidates found");
 
@@ -252,7 +268,10 @@ where
                 .map(|(index, (candidate, depth))| {
                     let normalised_gate = (candidate.cost - minimum_gate_cost) / gate_cost_range;
                     let normalised_depth = (*depth - minimum_depth) as f64 / depth_range as f64;
-                    (index, normalised_gate + DEPTH_WEIGHT * normalised_depth)
+                    (
+                        index,
+                        normalised_gate + self.depth_weight * normalised_depth,
+                    )
                 })
                 .min_by(|(_, left), (_, right)| left.partial_cmp(right).unwrap())
                 .unwrap()

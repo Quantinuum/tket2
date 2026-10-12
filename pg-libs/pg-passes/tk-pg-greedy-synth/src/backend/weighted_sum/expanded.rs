@@ -17,8 +17,8 @@ struct ExpandedWeights {
 
 impl ExpandedWeights {
     /// Stores one weight for each packed position and discounts each later
-    /// commuting set by `ALPHA`.
-    fn prepare(&mut self, slice: &PackedPGSlice) {
+    /// commuting set by `set_discount`.
+    fn prepare(&mut self, slice: &PackedPGSlice, set_discount: f64) {
         assert!(!slice.is_empty(), "cannot build weights for empty slice");
 
         self.values.clear();
@@ -36,7 +36,7 @@ impl ExpandedWeights {
                     PackedOpMeta::ConditionalBox(_) | PackedOpMeta::BlackBox(_) => {}
                 }
             }
-            current_weight *= super::super::ALPHA;
+            current_weight *= set_discount;
         }
     }
 }
@@ -77,8 +77,8 @@ pub(crate) struct ExpandedSparseWeightedSum {
 }
 
 impl WeightedSumStrategy for ExpandedSparseWeightedSum {
-    fn prepare(&mut self, slice: &PackedPGSlice) {
-        self.weights.prepare(slice);
+    fn prepare(&mut self, slice: &PackedPGSlice, set_discount: f64) {
+        self.weights.prepare(slice, set_discount);
     }
 
     fn weighted_delta(&self, increases: &[u64], decreases: &[u64]) -> f64 {
@@ -153,8 +153,8 @@ pub(crate) struct ExpandedSimdWeightedSum {
 
 #[cfg(feature = "unstable_simd")]
 impl WeightedSumStrategy for ExpandedSimdWeightedSum {
-    fn prepare(&mut self, slice: &PackedPGSlice) {
-        self.weights.prepare(slice);
+    fn prepare(&mut self, slice: &PackedPGSlice, set_discount: f64) {
+        self.weights.prepare(slice, set_discount);
     }
 
     fn weighted_delta(&self, increases: &[u64], decreases: &[u64]) -> f64 {

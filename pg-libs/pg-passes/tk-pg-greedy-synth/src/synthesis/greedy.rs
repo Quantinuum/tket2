@@ -126,7 +126,7 @@ where
     if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
         Reducer::new(
             packed_backend,
-            WeightedCostBackend::new(packed_backend, GroupedWeightedSum::default()),
+            WeightedCostBackend::new(packed_backend, GroupedWeightedSum::default(), 0.588, 0.3, 5),
             window_size,
             pool_size,
             top_up_size,
@@ -138,7 +138,7 @@ where
     } else {
         Reducer::new(
             packed_backend,
-            WeightedCostBackend::new(packed_backend, expanded_weighted_sum),
+            WeightedCostBackend::new(packed_backend, expanded_weighted_sum, 0.588, 0.3, 5),
             window_size,
             pool_size,
             top_up_size,

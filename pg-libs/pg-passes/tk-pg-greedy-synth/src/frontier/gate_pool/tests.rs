@@ -7,7 +7,14 @@ use crate::{
 use rand::{SeedableRng, rngs::StdRng};
 
 fn select_candidate(pool: &GatePool, frontier: &Frontier, depth: &[u64]) -> GateCandidate {
-    WeightedCostBackend::new(ScalarBackend, ExpandedSparseWeightedSum::default()).select_candidate(
+    WeightedCostBackend::new(
+        ScalarBackend,
+        ExpandedSparseWeightedSum::default(),
+        0.588,
+        0.3,
+        5,
+    )
+    .select_candidate(
         pool.candidates(|index| frontier.is_least_cost(index)),
         depth,
     )

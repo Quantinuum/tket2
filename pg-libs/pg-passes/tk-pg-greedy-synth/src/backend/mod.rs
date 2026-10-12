@@ -109,8 +109,6 @@ pub(crate) use weighted_sum::ExpandedSimdWeightedSum;
 pub(crate) use weighted_sum::GroupedWeightedSum;
 pub(crate) use weighted_sum::{ExpandedSparseWeightedSum, WeightedSumStrategy};
 
-const ALPHA: f64 = 0.588;
-
 /// Raw operations for computing intermediate costs.
 pub(crate) trait CostKernel {
     /// Marks single string columns whose support cost increases or decreases

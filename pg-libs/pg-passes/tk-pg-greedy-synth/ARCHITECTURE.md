@@ -87,9 +87,10 @@ TQE depth.
 
 `WeightedCostBackend` implements `TQESelectionBackend` by combining `K` and `W`. `K`
 generates raw cost change masks and `W` turns those masks into a weighted cost.
-The backend also stores weights for black boxes and the trailing tableau. Its
-required `select_candidate` method compares the cheapest five valid candidates
-using their normalized cost and projected TQE depth, with a depth weight of 0.3.
+The backend also stores weights for black boxes and the trailing tableau.
+It exponentially discounts later commuting sets. The required `select_candidate`
+method compares leading valid candidates using their normalized weighted cost
+and projected TQE depth.
 
 ```text
 packed Z and X bits
