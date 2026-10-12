@@ -2,7 +2,7 @@
 
 #[cfg(feature = "unstable_simd")]
 use crate::GreedySynthSimdPass;
-use crate::{GreedySynthPass, ParallelMode};
+use crate::{CostHeuristic, GreedySynthPass, ParallelMode};
 use rand::seq::index::sample;
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rstest::rstest;
@@ -309,13 +309,23 @@ fn test_empty_graph(#[case] n_qubits: usize) {
 #[case::default(GreedySynthPass::new())]
 #[case::small_window(GreedySynthPass::new().with_window_size(1))]
 #[case::small_pool(GreedySynthPass::new().with_pool_size(4).with_top_up_size(2))]
-#[case::large_pool(GreedySynthPass::new().with_pool_size(64).with_top_up_size(1))]
+#[case::large_pool_custom_heuristic(
+    GreedySynthPass::new()
+        .with_pool_size(64)
+        .with_top_up_size(1)
+        .with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+            set_discount: 0.5,
+            depth_weight: 0.6,
+            max_selection_candidates: 3,
+        })
+)]
 fn test_configuration(#[case] pass: GreedySynthPass) {
-    let input = medium_graph();
-    let prepared = prepare_for_synthesis(&input);
-    let output = pass.transform(&prepared);
+    for input in [medium_graph(), dense_graph()] {
+        let prepared = prepare_for_synthesis(&input);
+        let output = pass.transform(&prepared);
 
-    assert!(compare_unitaries_via_tk(&input, &output));
+        assert!(compare_unitaries_via_tk(&input, &output));
+    }
 }
 
 #[rstest]

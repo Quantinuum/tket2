@@ -1,4 +1,4 @@
-use super::ParallelMode;
+use super::{CostHeuristic, ParallelMode};
 use crate::backend::{
     CostKernel, ExpandedSparseWeightedSum, GroupedWeightedSum, ScalarBackend, WeightedCostBackend,
     WeightedSumStrategy,
@@ -24,6 +24,7 @@ struct GreedySynthConfig {
     enable_progress: bool,
     seed: u64,
     parallel_mode: ParallelMode,
+    cost_heuristic: CostHeuristic,
 }
 
 impl Default for GreedySynthConfig {
@@ -35,6 +36,7 @@ impl Default for GreedySynthConfig {
             enable_progress: false,
             seed: 0,
             parallel_mode: ParallelMode::Auto,
+            cost_heuristic: CostHeuristic::default(),
         }
     }
 }
@@ -123,10 +125,21 @@ where
         config.pool_size,
         config.top_up_size,
     );
+    let CostHeuristic::ExponentialWeightedSum {
+        set_discount,
+        depth_weight,
+        max_selection_candidates,
+    } = config.cost_heuristic;
     if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
         Reducer::new(
             packed_backend,
-            WeightedCostBackend::new(packed_backend, GroupedWeightedSum::default(), 0.588, 0.3, 5),
+            WeightedCostBackend::new(
+                packed_backend,
+                GroupedWeightedSum::default(),
+                set_discount,
+                depth_weight,
+                max_selection_candidates,
+            ),
             window_size,
             pool_size,
             top_up_size,
@@ -138,7 +151,13 @@ where
     } else {
         Reducer::new(
             packed_backend,
-            WeightedCostBackend::new(packed_backend, expanded_weighted_sum, 0.588, 0.3, 5),
+            WeightedCostBackend::new(
+                packed_backend,
+                expanded_weighted_sum,
+                set_discount,
+                depth_weight,
+                max_selection_candidates,
+            ),
             window_size,
             pool_size,
             top_up_size,
@@ -208,6 +227,14 @@ macro_rules! impl_pass_configuration {
             /// The default is [`ParallelMode::Auto`].
             pub fn with_parallel_mode(mut self, mode: ParallelMode) -> Self {
                 self.config.parallel_mode = mode;
+                self
+            }
+
+            /// Sets the cost heuristic for candidate weighting and selection.
+            ///
+            /// The default is [`CostHeuristic::default`].
+            pub fn with_cost_heuristic(mut self, heuristic: CostHeuristic) -> Self {
+                self.config.cost_heuristic = heuristic;
                 self
             }
         }

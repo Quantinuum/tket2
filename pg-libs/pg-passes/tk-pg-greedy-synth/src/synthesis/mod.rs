@@ -1,9 +1,11 @@
 mod common;
+mod cost_heuristic;
 mod greedy;
 mod greedy_tableau;
 mod parallel_mode;
 
 pub(crate) use common::{progress_bar, tqe_op, update_depth};
+pub use cost_heuristic::CostHeuristic;
 pub use greedy::GreedySynthPass;
 #[cfg(feature = "unstable_simd")]
 pub use greedy::GreedySynthSimdPass;
