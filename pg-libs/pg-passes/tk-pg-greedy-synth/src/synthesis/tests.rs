@@ -309,6 +309,21 @@ fn test_empty_graph(#[case] n_qubits: usize) {
 #[case::default(GreedySynthPass::new())]
 #[case::small_window(GreedySynthPass::new().with_window_size(1))]
 #[case::small_pool(GreedySynthPass::new().with_pool_size(4).with_top_up_size(2))]
+#[case::unweighted(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+    set_discount: 1.0,
+    depth_weight: 0.3,
+    max_selection_candidates: 5,
+}))]
+#[case::zero_depth(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+    set_discount: 0.588,
+    depth_weight: 0.0,
+    max_selection_candidates: 5,
+}))]
+#[case::unweighted_zero_depth(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+    set_discount: 1.0,
+    depth_weight: 0.0,
+    max_selection_candidates: 5,
+}))]
 #[case::large_pool_custom_heuristic(
     GreedySynthPass::new()
         .with_pool_size(64)

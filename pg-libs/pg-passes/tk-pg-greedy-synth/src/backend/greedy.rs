@@ -13,6 +13,7 @@ struct GreedyCostMetadata {
     black_box_weights: HashMap<SliceIndex, f64>,
     tableau_weight: f64,
     has_pair_ops: bool,
+    unweighted_mask: Vec<u64>,
 }
 
 impl GreedyCostMetadata {
@@ -21,6 +22,7 @@ impl GreedyCostMetadata {
             black_box_weights: HashMap::new(),
             tableau_weight: 0.0,
             has_pair_ops: false,
+            unweighted_mask: Vec::new(),
         }
     }
 
@@ -52,6 +54,28 @@ impl GreedyCostMetadata {
         }
 
         self.tableau_weight = current_weight;
+    }
+
+    /// Marks the packed positions that contribute to unweighted costs.
+    fn rebuild_unweighted(&mut self, slice: &PackedPGSlice) {
+        assert!(!slice.is_empty(), "cannot build weights for empty slice");
+
+        self.unweighted_mask.clear();
+        self.has_pair_ops = false;
+        for set in slice.op_sets() {
+            for (_, view) in set {
+                match view.meta {
+                    PackedOpMeta::Rotation(_) | PackedOpMeta::Measure(_) => {}
+                    PackedOpMeta::Reset(_) => self.has_pair_ops = true,
+                    PackedOpMeta::ConditionalBox(_) | PackedOpMeta::BlackBox(_) => continue,
+                }
+                let position = view.bit_range.0;
+                if position.chunk >= self.unweighted_mask.len() {
+                    self.unweighted_mask.resize(position.chunk + 1, 0);
+                }
+                self.unweighted_mask[position.chunk] |= 1 << position.bit;
+            }
+        }
     }
 }
 
@@ -133,7 +157,7 @@ where
             &mut decreases,
         );
         clip_last_words(&mut increases, &mut decreases, view.last_chunk_mask);
-        let mut cost = self.weighted_sum.weighted_delta(&increases, &decreases);
+        let mut cost = self.cost_delta(&increases, &decreases);
         if self.metadata.has_pair_ops {
             self.kernel.pair_cost_masks(
                 view.zb_q0,
@@ -149,9 +173,24 @@ where
                 &mut decreases,
             );
             clip_last_words(&mut increases, &mut decreases, view.last_chunk_mask);
-            cost += self.weighted_sum.weighted_delta(&increases, &decreases);
+            cost += self.cost_delta(&increases, &decreases);
         }
         cost
+    }
+
+    fn cost_delta(&self, increases: &[u64], decreases: &[u64]) -> f64 {
+        if self.set_discount == 1.0 {
+            increases
+                .iter()
+                .zip(decreases)
+                .zip(&self.metadata.unweighted_mask)
+                .map(|((increase, decrease), mask)| {
+                    (increase & mask).count_ones() as i64 - (decrease & mask).count_ones() as i64
+                })
+                .sum::<i64>() as f64
+        } else {
+            self.weighted_sum.weighted_delta(increases, decreases)
+        }
     }
 }
 
@@ -174,29 +213,41 @@ where
     type Cost = f64;
 
     fn update(&mut self, slice: &PackedPGSlice) {
-        self.weighted_sum.prepare(slice, self.set_discount);
-        self.metadata.rebuild(slice, self.set_discount);
+        if self.set_discount == 1.0 {
+            self.metadata.rebuild_unweighted(slice);
+        } else {
+            self.weighted_sum.prepare(slice, self.set_discount);
+            self.metadata.rebuild(slice, self.set_discount);
+        }
     }
 
     fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> Self::Cost {
         let (gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1) = u8_tqe_to_u64(tqe.gate_type);
-        let mut cost = self.packed_cost(
+        let cost = self.packed_cost(
             slice.split_ref(tqe.q0, tqe.q1, stop),
             gate_z_q0,
             gate_x_q0,
             gate_z_q1,
             gate_x_q1,
         );
-        let (tableau, weight) = if stop.is_end() {
-            (slice.trailing_tableau(), self.metadata.tableau_weight)
+        let tableau = if stop.is_end() {
+            slice.trailing_tableau()
         } else {
             let PackedOpMeta::BlackBox(black_box) = slice.op(stop) else {
                 panic!("cost stop does not identify a black box")
             };
-            (black_box.tableau(), self.metadata.black_box_weights[&stop])
+            black_box.tableau()
         };
-        cost += weight * self.tqe_tableau_cost(tableau, tqe);
-        cost
+        let tableau_cost = self.tqe_tableau_cost(tableau, tqe);
+        if self.set_discount == 1.0 {
+            return cost + tableau_cost;
+        }
+        let weight = if stop.is_end() {
+            self.metadata.tableau_weight
+        } else {
+            self.metadata.black_box_weights[&stop]
+        };
+        cost + weight * tableau_cost
     }
 
     fn tqe_tableau_cost(&self, tableau: &Tableau, tqe: TQE) -> Self::Cost {
@@ -215,9 +266,13 @@ where
 
     fn select_candidate(
         &self,
-        candidates: impl Iterator<Item = GateCandidate<Self::Cost>>,
+        mut candidates: impl Iterator<Item = GateCandidate<Self::Cost>>,
         qubit_depth: &[u64],
     ) -> GateCandidate<Self::Cost> {
+        if self.depth_weight == 0.0 {
+            return candidates.next().expect("no valid candidates found");
+        }
+
         // Compare cost and depth across the cheapest candidates.
         let mut shortlist = Vec::with_capacity(self.max_selection_candidates);
         shortlist.extend(candidates.take(self.max_selection_candidates));
