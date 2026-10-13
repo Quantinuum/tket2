@@ -75,7 +75,7 @@ where
         );
 
         let mut slice = PackedPGSlice::new(n_qubits);
-        let mut frontier = Frontier::new(n_qubits);
+        let mut frontier = Frontier::<C::Cost>::new(n_qubits);
         let mut output = PauliGraph::new(n_qubits);
         let mut rng = StdRng::seed_from_u64(self.seed);
         let mut next_input = 0;
@@ -165,7 +165,7 @@ where
     fn reduce_front_set(
         &mut self,
         slice: &mut PackedPGSlice,
-        frontier: &mut Frontier,
+        frontier: &mut Frontier<C::Cost>,
         output: &mut PauliGraph,
         qubit_depth: &mut [u64],
         rng: &mut StdRng,
@@ -249,7 +249,7 @@ where
     fn reduce_ordinary_set(
         &mut self,
         slice: &mut PackedPGSlice,
-        frontier: &mut Frontier,
+        frontier: &mut Frontier<C::Cost>,
         output: &mut PauliGraph,
         qubit_depth: &mut [u64],
         rng: &mut StdRng,
@@ -292,7 +292,7 @@ where
     fn sample_packed_candidates(
         &self,
         slice: &PackedPGSlice,
-        frontier: &Frontier,
+        frontier: &Frontier<C::Cost>,
         count: usize,
         rng: &mut StdRng,
     ) {

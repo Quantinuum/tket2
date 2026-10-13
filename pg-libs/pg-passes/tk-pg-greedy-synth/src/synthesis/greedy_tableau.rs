@@ -28,7 +28,7 @@ where
     assert!(n_qubits > 0);
     assert_eq!(qubit_depth.len(), n_qubits);
     let mut output = PauliGraph::new(n_qubits);
-    let mut frontier = Frontier::from_tableau(&tableau);
+    let mut frontier = Frontier::<C::Cost>::from_tableau(&tableau);
     let mut rng = StdRng::seed_from_u64(seed);
     let mut reduced_pairs = Vec::with_capacity(n_qubits);
     let progress = progress_bar(enable_progress, n_qubits);
@@ -79,7 +79,7 @@ where
 fn sample_tableau_candidates<C: TQESelectionBackend + Sync>(
     tableau: &Tableau,
     cost_backend: &C,
-    frontier: &Frontier,
+    frontier: &Frontier<C::Cost>,
     count: usize,
     rng: &mut StdRng,
     parallel_mode: ParallelMode,

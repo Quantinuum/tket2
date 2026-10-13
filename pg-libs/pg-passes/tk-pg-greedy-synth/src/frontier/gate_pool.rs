@@ -7,29 +7,29 @@ use crossbeam_skiplist::{SkipSet, set};
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone)]
-pub(crate) struct GateCandidate {
+pub(crate) struct GateCandidate<T> {
     pub(crate) gate: FrontierReductionGate,
     q0_version: usize,
     q1_version: usize,
-    pub(crate) cost: f64,
+    pub(crate) cost: T,
     pub(crate) stop: Option<SliceIndex>,
 }
 
-impl PartialEq for GateCandidate {
+impl<T: PartialOrd> PartialEq for GateCandidate<T> {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == Ordering::Equal
     }
 }
 
-impl Eq for GateCandidate {}
+impl<T: PartialOrd> Eq for GateCandidate<T> {}
 
-impl PartialOrd for GateCandidate {
+impl<T: PartialOrd> PartialOrd for GateCandidate<T> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl Ord for GateCandidate {
+impl<T: PartialOrd> Ord for GateCandidate<T> {
     /// Orders by cost, then by the complete candidate identity.
     ///
     /// The identity includes the TQE, frontier witness, qubit versions and stop
@@ -39,7 +39,7 @@ impl Ord for GateCandidate {
     fn cmp(&self, other: &Self) -> Ordering {
         self.cost
             .partial_cmp(&other.cost)
-            .expect("candidate costs must be finite")
+            .expect("candidate costs must be comparable")
             .then_with(|| self.gate.tqe.q0.cmp(&other.gate.tqe.q0))
             .then_with(|| self.gate.tqe.q1.cmp(&other.gate.tqe.q1))
             .then_with(|| self.gate.tqe.gate_type.cmp(&other.gate.tqe.gate_type))
@@ -50,21 +50,28 @@ impl Ord for GateCandidate {
     }
 }
 
-pub(super) struct GatePool {
-    candidates: SkipSet<GateCandidate>,
+pub(super) struct GatePool<T> {
+    candidates: SkipSet<GateCandidate<T>>,
     qubit_versions: Vec<usize>,
 }
 
 /// Keeps stale handles alive until scanning finishes, then deletes them.
-pub(super) struct CandidateIter<'a, F> {
-    pool: &'a GatePool,
+pub(super) struct CandidateIter<'a, F, T>
+where
+    T: Clone + PartialOrd + Send + Sync + 'static,
+{
+    pool: &'a GatePool<T>,
     eligible: F,
-    entries: set::Iter<'a, GateCandidate>,
-    stale: Vec<set::Entry<'a, GateCandidate>>,
+    entries: set::Iter<'a, GateCandidate<T>>,
+    stale: Vec<set::Entry<'a, GateCandidate<T>>>,
 }
 
-impl<F: Fn(FrontierIndex) -> bool> Iterator for CandidateIter<'_, F> {
-    type Item = GateCandidate;
+impl<F, T> Iterator for CandidateIter<'_, F, T>
+where
+    F: Fn(FrontierIndex) -> bool,
+    T: Clone + PartialOrd + Send + Sync + 'static,
+{
+    type Item = GateCandidate<T>;
 
     fn next(&mut self) -> Option<Self::Item> {
         for entry in self.entries.by_ref() {
@@ -78,7 +85,10 @@ impl<F: Fn(FrontierIndex) -> bool> Iterator for CandidateIter<'_, F> {
     }
 }
 
-impl<F> Drop for CandidateIter<'_, F> {
+impl<F, T> Drop for CandidateIter<'_, F, T>
+where
+    T: Clone + PartialOrd + Send + Sync + 'static,
+{
     fn drop(&mut self) {
         for entry in &self.stale {
             entry.remove();
@@ -86,7 +96,10 @@ impl<F> Drop for CandidateIter<'_, F> {
     }
 }
 
-impl GatePool {
+impl<T> GatePool<T>
+where
+    T: Clone + PartialOrd + Send + Sync + 'static,
+{
     pub(super) fn new(n_qubits: usize) -> Self {
         Self {
             candidates: SkipSet::new(),
@@ -100,8 +113,7 @@ impl GatePool {
     }
 
     /// Inserts a scored candidate into the concurrent skip set.
-    pub(super) fn insert(&self, gate: FrontierReductionGate, cost: f64, stop: Option<SliceIndex>) {
-        assert!(cost.is_finite(), "candidate costs must be finite");
+    pub(super) fn insert(&self, gate: FrontierReductionGate, cost: T, stop: Option<SliceIndex>) {
         let tqe = gate.tqe;
         self.candidates.insert(GateCandidate {
             gate,
@@ -123,7 +135,7 @@ impl GatePool {
     pub(super) fn candidates(
         &self,
         eligible: impl Fn(FrontierIndex) -> bool,
-    ) -> CandidateIter<'_, impl Fn(FrontierIndex) -> bool> {
+    ) -> CandidateIter<'_, impl Fn(FrontierIndex) -> bool, T> {
         CandidateIter {
             pool: self,
             eligible,
@@ -132,11 +144,11 @@ impl GatePool {
         }
     }
 
-    pub(super) fn remove(&self, candidate: &GateCandidate) {
+    pub(super) fn remove(&self, candidate: &GateCandidate<T>) {
         self.candidates.remove(candidate);
     }
 
-    fn is_current(&self, candidate: &GateCandidate) -> bool {
+    fn is_current(&self, candidate: &GateCandidate<T>) -> bool {
         let tqe = candidate.gate.tqe;
         candidate.q0_version == self.qubit_versions[tqe.q0]
             && candidate.q1_version == self.qubit_versions[tqe.q1]

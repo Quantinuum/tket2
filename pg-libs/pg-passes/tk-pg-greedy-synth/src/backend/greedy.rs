@@ -171,12 +171,14 @@ where
     K: CostKernel,
     W: WeightedSumStrategy,
 {
+    type Cost = f64;
+
     fn update(&mut self, slice: &PackedPGSlice) {
         self.weighted_sum.prepare(slice, self.set_discount);
         self.metadata.rebuild(slice, self.set_discount);
     }
 
-    fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> f64 {
+    fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> Self::Cost {
         let (gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1) = u8_tqe_to_u64(tqe.gate_type);
         let mut cost = self.packed_cost(
             slice.split_ref(tqe.q0, tqe.q1, stop),
@@ -197,7 +199,7 @@ where
         cost
     }
 
-    fn tqe_tableau_cost(&self, tableau: &Tableau, tqe: TQE) -> f64 {
+    fn tqe_tableau_cost(&self, tableau: &Tableau, tqe: TQE) -> Self::Cost {
         let (gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1) = u8_tqe_to_u64(tqe.gate_type);
         self.kernel.unweighted_pair_cost(
             &tableau.qubit_slices_z_bits()[tqe.q0],
@@ -213,9 +215,9 @@ where
 
     fn select_candidate(
         &self,
-        candidates: impl Iterator<Item = GateCandidate>,
+        candidates: impl Iterator<Item = GateCandidate<Self::Cost>>,
         qubit_depth: &[u64],
-    ) -> GateCandidate {
+    ) -> GateCandidate<Self::Cost> {
         // Compare cost and depth across the cheapest candidates.
         let mut shortlist = Vec::with_capacity(self.max_selection_candidates);
         shortlist.extend(candidates.take(self.max_selection_candidates));

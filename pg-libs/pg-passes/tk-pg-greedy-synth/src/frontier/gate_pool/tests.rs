@@ -6,7 +6,11 @@ use crate::{
 };
 use rand::{SeedableRng, rngs::StdRng};
 
-fn select_candidate(pool: &GatePool, frontier: &Frontier, depth: &[u64]) -> GateCandidate {
+fn select_candidate(
+    pool: &GatePool<f64>,
+    frontier: &Frontier<f64>,
+    depth: &[u64],
+) -> GateCandidate<f64> {
     WeightedCostBackend::new(
         ScalarBackend,
         ExpandedSparseWeightedSum::default(),
@@ -21,7 +25,7 @@ fn select_candidate(pool: &GatePool, frontier: &Frontier, depth: &[u64]) -> Gate
 }
 use tk_pg_core::{Op, Pauli, RotationData};
 
-fn sample_frontier() -> Frontier {
+fn sample_frontier() -> Frontier<f64> {
     let mut slice = PackedPGSlice::new(2);
     let backend = ScalarBackend;
     slice.push_op(
@@ -35,7 +39,7 @@ fn sample_frontier() -> Frontier {
     frontier
 }
 
-fn sample_frontier_3q() -> Frontier {
+fn sample_frontier_3q() -> Frontier<f64> {
     let mut slice = PackedPGSlice::new(3);
     let backend = ScalarBackend;
     slice.push_op(
@@ -54,10 +58,10 @@ fn test_insert() {
     let frontier = sample_frontier();
     let mut rng = StdRng::seed_from_u64(7);
     let gates = frontier.sample_gates(50, &mut rng);
-    let pool = GatePool::new(4);
-    pool.insert(gates[0], -1.0, None);
-    pool.insert(gates[0], -1.0, None);
-    pool.insert(gates[1], -1.0, None);
+    let pool = GatePool::<i64>::new(4);
+    pool.insert(gates[0], -1, None);
+    pool.insert(gates[0], -1, None);
+    pool.insert(gates[1], -1, None);
     assert_eq!(pool.candidates.len(), 2);
 }
 

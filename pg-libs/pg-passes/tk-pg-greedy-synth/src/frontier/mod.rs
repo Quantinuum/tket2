@@ -415,8 +415,8 @@ impl FrontierOp {
 }
 
 /// Mutable reduction state for the current operation set.
-pub(crate) struct Frontier {
-    pool: GatePool,
+pub(crate) struct Frontier<T> {
+    pool: GatePool<T>,
     single_paulis: Vec<Vec<PauliU8>>,
     single_sign_bits: Vec<bool>,
     pair_paulis: Vec<Vec<PauliU8>>,
@@ -428,7 +428,10 @@ pub(crate) struct Frontier {
     minimum_cost: Option<usize>,
 }
 
-impl Frontier {
+impl<T> Frontier<T>
+where
+    T: Clone + PartialOrd + Send + Sync + 'static,
+{
     /// Creates an empty frontier for the given number of qubits.
     pub(crate) fn new(n_qubits: usize) -> Self {
         Self {
@@ -703,18 +706,18 @@ impl Frontier {
     pub(crate) fn insert_candidate(
         &self,
         gate: FrontierReductionGate,
-        cost: f64,
+        cost: T,
         stop: Option<SliceIndex>,
     ) {
         self.pool.insert(gate, cost, stop);
     }
 
     /// Yields valid candidates in cost order and removes visited invalid entries on drop.
-    pub(crate) fn candidates(&self) -> impl Iterator<Item = GateCandidate> + '_ {
+    pub(crate) fn candidates(&self) -> impl Iterator<Item = GateCandidate<T>> + '_ {
         self.pool.candidates(|index| self.is_least_cost(index))
     }
 
-    pub(crate) fn remove_candidate(&self, candidate: &GateCandidate) {
+    pub(crate) fn remove_candidate(&self, candidate: &GateCandidate<T>) {
         self.pool.remove(candidate);
     }
 

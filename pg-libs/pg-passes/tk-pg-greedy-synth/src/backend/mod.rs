@@ -170,21 +170,24 @@ use tk_pg_qm_tableau::Tableau;
 
 /// Scores TQE candidates and owns the final selection policy.
 pub(crate) trait TQESelectionBackend {
+    /// Candidate cost representation.
+    type Cost: Clone + PartialOrd + Send + Sync + 'static;
+
     /// Updates the backend state for the given packed slice.
     fn update(&mut self, slice: &PackedPGSlice);
 
     /// Computes the TQE cost for the part of `slice` up to `stop`.
-    fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> f64;
+    fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> Self::Cost;
 
     /// Computes the TQE cost for the given tableau.
-    fn tqe_tableau_cost(&self, tableau: &Tableau, tqe: TQE) -> f64;
+    fn tqe_tableau_cost(&self, tableau: &Tableau, tqe: TQE) -> Self::Cost;
 
     /// Chooses a candidate from the ordered valid candidates using current depths.
     fn select_candidate(
         &self,
-        candidates: impl Iterator<Item = GateCandidate>,
+        candidates: impl Iterator<Item = GateCandidate<Self::Cost>>,
         qubit_depth: &[u64],
-    ) -> GateCandidate;
+    ) -> GateCandidate<Self::Cost>;
 }
 
 #[cfg(test)]
