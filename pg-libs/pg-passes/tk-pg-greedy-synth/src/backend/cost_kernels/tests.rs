@@ -1,6 +1,6 @@
 #[cfg(feature = "unstable_simd")]
-use super::SimdBackend;
-use super::{CostKernel, ScalarBackend};
+use crate::backend::SimdBackend;
+use crate::backend::{CostKernel, ScalarBackend};
 use crate::tqe::TQEType;
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rstest::rstest;

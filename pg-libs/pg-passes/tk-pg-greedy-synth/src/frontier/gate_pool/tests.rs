@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    backend::{ExpandedSparseWeightedSum, ScalarBackend, TQESelectionBackend, WeightedCostBackend},
+    backend::{CostHeuristic, ExpandedSparseWeightedSum, ScalarBackend, WeightedCosting},
     frontier::Frontier,
     packed_pg_slice::PackedPGSlice,
 };
@@ -13,7 +13,7 @@ fn select_candidate(
     depth: &[u64],
     depth_weight: f64,
 ) -> GateCandidate<f64> {
-    WeightedCostBackend::new(
+    WeightedCosting::new(
         ScalarBackend,
         ExpandedSparseWeightedSum::default(),
         0.588,

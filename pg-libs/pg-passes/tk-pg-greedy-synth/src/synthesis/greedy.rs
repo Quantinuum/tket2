@@ -1,9 +1,9 @@
-use super::{CostHeuristic, ParallelMode};
+use super::{CostHeuristicConfig, ParallelMode};
 #[cfg(feature = "unstable_simd")]
 use crate::backend::{ExpandedSimdWeightedSum, SimdBackend};
 use crate::backend::{
-    ExpandedSparseWeightedSum, GroupedWeightedSum, LexicographicCostBackend, ScalarBackend,
-    WeightedCostBackend,
+    ExpandedSparseWeightedSum, GroupedWeightedSum, LexicographicCosting, ScalarBackend,
+    WeightedCosting,
 };
 use crate::reducer::Reducer;
 use std::cmp::max;
@@ -23,7 +23,7 @@ struct GreedySynthConfig {
     enable_progress: bool,
     seed: u64,
     parallel_mode: ParallelMode,
-    cost_heuristic: CostHeuristic,
+    cost_heuristic: CostHeuristicConfig,
 }
 
 impl Default for GreedySynthConfig {
@@ -35,7 +35,7 @@ impl Default for GreedySynthConfig {
             enable_progress: false,
             seed: 0,
             parallel_mode: ParallelMode::Auto,
-            cost_heuristic: CostHeuristic::default(),
+            cost_heuristic: CostHeuristicConfig::default(),
         }
     }
 }
@@ -161,8 +161,8 @@ macro_rules! impl_pass_configuration {
 
             /// Sets the cost heuristic for candidate weighting and selection.
             ///
-            /// The default is [`CostHeuristic::default`].
-            pub fn with_cost_heuristic(mut self, heuristic: CostHeuristic) -> Self {
+            /// The default is [`CostHeuristicConfig::default`].
+            pub fn with_cost_heuristic(mut self, heuristic: CostHeuristicConfig) -> Self {
                 self.config.cost_heuristic = heuristic;
                 self
             }
@@ -205,9 +205,9 @@ impl PGPass for GreedySynthPass {
             config.top_up_size,
         );
         match config.cost_heuristic {
-            CostHeuristic::Lexicographic => Reducer::new(
+            CostHeuristicConfig::Lexicographic => Reducer::new(
                 ScalarBackend,
-                LexicographicCostBackend::new(ScalarBackend),
+                LexicographicCosting::new(ScalarBackend),
                 window_size,
                 pool_size,
                 top_up_size,
@@ -216,7 +216,7 @@ impl PGPass for GreedySynthPass {
                 config.enable_progress,
             )
             .reduce(pg),
-            CostHeuristic::ExponentialWeightedSum {
+            CostHeuristicConfig::ExponentialWeightedSum {
                 set_discount,
                 depth_weight,
                 max_selection_candidates,
@@ -225,7 +225,7 @@ impl PGPass for GreedySynthPass {
                 if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
                     Reducer::new(
                         ScalarBackend,
-                        WeightedCostBackend::new(
+                        WeightedCosting::new(
                             ScalarBackend,
                             GroupedWeightedSum::default(),
                             set_discount,
@@ -243,7 +243,7 @@ impl PGPass for GreedySynthPass {
                 } else {
                     Reducer::new(
                         ScalarBackend,
-                        WeightedCostBackend::new(
+                        WeightedCosting::new(
                             ScalarBackend,
                             ExpandedSparseWeightedSum::default(),
                             set_discount,
@@ -291,9 +291,9 @@ impl PGPass for GreedySynthSimdPass {
             config.top_up_size,
         );
         match config.cost_heuristic {
-            CostHeuristic::Lexicographic => Reducer::new(
+            CostHeuristicConfig::Lexicographic => Reducer::new(
                 SimdBackend,
-                LexicographicCostBackend::new(SimdBackend),
+                LexicographicCosting::new(SimdBackend),
                 window_size,
                 pool_size,
                 top_up_size,
@@ -302,7 +302,7 @@ impl PGPass for GreedySynthSimdPass {
                 config.enable_progress,
             )
             .reduce(pg),
-            CostHeuristic::ExponentialWeightedSum {
+            CostHeuristicConfig::ExponentialWeightedSum {
                 set_discount,
                 depth_weight,
                 max_selection_candidates,
@@ -311,7 +311,7 @@ impl PGPass for GreedySynthSimdPass {
                 if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
                     Reducer::new(
                         SimdBackend,
-                        WeightedCostBackend::new(
+                        WeightedCosting::new(
                             SimdBackend,
                             GroupedWeightedSum::default(),
                             set_discount,
@@ -329,7 +329,7 @@ impl PGPass for GreedySynthSimdPass {
                 } else {
                     Reducer::new(
                         SimdBackend,
-                        WeightedCostBackend::new(
+                        WeightedCosting::new(
                             SimdBackend,
                             ExpandedSimdWeightedSum::default(),
                             set_discount,

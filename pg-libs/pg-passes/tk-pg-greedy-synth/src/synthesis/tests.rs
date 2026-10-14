@@ -2,7 +2,7 @@
 
 #[cfg(feature = "unstable_simd")]
 use crate::GreedySynthSimdPass;
-use crate::{CostHeuristic, GreedySynthPass, ParallelMode};
+use crate::{CostHeuristicConfig, GreedySynthPass, ParallelMode};
 use rand::seq::index::sample;
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rstest::rstest;
@@ -307,20 +307,20 @@ fn test_empty_graph(#[case] n_qubits: usize) {
 
 #[rstest]
 #[case::default(GreedySynthPass::new())]
-#[case::lexicographic(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::Lexicographic))]
+#[case::lexicographic(GreedySynthPass::new().with_cost_heuristic(CostHeuristicConfig::Lexicographic))]
 #[case::small_window(GreedySynthPass::new().with_window_size(1))]
 #[case::small_pool(GreedySynthPass::new().with_pool_size(4).with_top_up_size(2))]
-#[case::unweighted(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+#[case::unweighted(GreedySynthPass::new().with_cost_heuristic(CostHeuristicConfig::ExponentialWeightedSum {
     set_discount: 1.0,
     depth_weight: 0.3,
     max_selection_candidates: 5,
 }))]
-#[case::zero_depth(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+#[case::zero_depth(GreedySynthPass::new().with_cost_heuristic(CostHeuristicConfig::ExponentialWeightedSum {
     set_discount: 0.588,
     depth_weight: 0.0,
     max_selection_candidates: 5,
 }))]
-#[case::unweighted_zero_depth(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+#[case::unweighted_zero_depth(GreedySynthPass::new().with_cost_heuristic(CostHeuristicConfig::ExponentialWeightedSum {
     set_discount: 1.0,
     depth_weight: 0.0,
     max_selection_candidates: 5,
@@ -329,7 +329,7 @@ fn test_empty_graph(#[case] n_qubits: usize) {
     GreedySynthPass::new()
         .with_pool_size(64)
         .with_top_up_size(1)
-        .with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
+        .with_cost_heuristic(CostHeuristicConfig::ExponentialWeightedSum {
             set_discount: 0.5,
             depth_weight: 0.6,
             max_selection_candidates: 3,

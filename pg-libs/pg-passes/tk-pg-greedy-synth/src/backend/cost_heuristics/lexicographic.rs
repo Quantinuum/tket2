@@ -1,9 +1,9 @@
-//! Lexicographic cost implementation of `TQESelectionBackend`.
+//! Lexicographic cost implementation of `CostHeuristic`.
 
-use super::costing::{
+use super::common::{
     clip_last_words, cost_tableau, rebuild_unweighted_mask, tableau_counts, unweighted_counts,
 };
-use super::{CostKernel, TQESelectionBackend};
+use crate::backend::{CostHeuristic, CostKernel};
 use crate::frontier::GateCandidate;
 use crate::packed_pg_slice::{Packed2QSlice, PackedPGSlice, SliceIndex};
 use crate::tqe::TQE;
@@ -12,13 +12,13 @@ use tk_pg_qm_tableau::Tableau;
 
 /// Selects by unweighted cost reduction, then by the number of operations helped
 /// and harmed, without considering depth.
-pub(crate) struct LexicographicCostBackend<K> {
+pub(crate) struct LexicographicCosting<K> {
     kernel: K,
     unweighted_mask: Vec<u64>,
     has_pair_ops: bool,
 }
 
-impl<K: CostKernel> LexicographicCostBackend<K> {
+impl<K: CostKernel> LexicographicCosting<K> {
     pub(crate) fn new(kernel: K) -> Self {
         Self {
             kernel,
@@ -78,7 +78,7 @@ impl<K: CostKernel> LexicographicCostBackend<K> {
     }
 }
 
-impl<K: CostKernel> TQESelectionBackend for LexicographicCostBackend<K> {
+impl<K: CostKernel> CostHeuristic for LexicographicCosting<K> {
     type Cost = (i64, i64, i64);
 
     fn update(&mut self, slice: &PackedPGSlice) {
@@ -111,7 +111,7 @@ impl<K: CostKernel> TQESelectionBackend for LexicographicCostBackend<K> {
 #[cfg(test)]
 #[test]
 fn lexicographic_cost_and_selection() {
-    use super::ScalarBackend;
+    use crate::backend::ScalarBackend;
     use crate::frontier::Frontier;
     use rand::{SeedableRng, rngs::StdRng};
     use tk_pg_bitpacked::{XX_U8, ZZ_U8};
@@ -130,8 +130,8 @@ fn lexicographic_cost_and_selection() {
             &ScalarBackend,
         );
     }
-    let mut backend = LexicographicCostBackend::new(ScalarBackend);
-    backend.update(&slice);
+    let mut heuristic = LexicographicCosting::new(ScalarBackend);
+    heuristic.update(&slice);
     let mut frontier = Frontier::new(3);
     frontier.rebuild(&slice);
     let mut rng = StdRng::seed_from_u64(0x5EED);
@@ -152,11 +152,11 @@ fn lexicographic_cost_and_selection() {
             })
             .unwrap();
         assert_eq!(
-            backend.tqe_tableau_cost(&Tableau::eye(3), gate.tqe),
+            heuristic.tqe_tableau_cost(&Tableau::eye(3), gate.tqe),
             (2, 0, 2)
         );
         let stop = slice.stop_point(gate.tqe);
-        let cost = backend.tqe_cost(&slice, gate.tqe, stop);
+        let cost = heuristic.tqe_cost(&slice, gate.tqe, stop);
         assert_eq!(cost, expected_cost);
         frontier.insert_candidate(*gate, cost, Some(stop));
     }
@@ -164,6 +164,6 @@ fn lexicographic_cost_and_selection() {
         assert_eq!(index, 0, "selection must only request the first candidate");
         candidate
     });
-    let selected = backend.select_candidate(candidates, &[]);
+    let selected = heuristic.select_candidate(candidates, &[]);
     assert_eq!(selected.gate.tqe.gate_type, XX_U8);
 }

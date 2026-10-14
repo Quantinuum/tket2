@@ -22,4 +22,4 @@ mod utils;
 
 #[cfg(feature = "unstable_simd")]
 pub use synthesis::GreedySynthSimdPass;
-pub use synthesis::{CostHeuristic, GreedySynthPass, ParallelMode};
+pub use synthesis::{CostHeuristicConfig, GreedySynthPass, ParallelMode};

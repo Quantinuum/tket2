@@ -3,8 +3,10 @@
 use std::ops::{BitAnd, BitOr, BitXor, Not, Shr};
 
 #[cfg(feature = "unstable_simd")]
-use super::SimdBackend;
-use super::{CostKernel, ScalarBackend};
+use crate::backend::SimdBackend;
+#[cfg(feature = "unstable_simd")]
+use crate::backend::simd_utils::dispatch_simd_tail;
+use crate::backend::{CostKernel, ScalarBackend};
 #[cfg(feature = "unstable_simd")]
 use std::simd::{Simd, num::SimdUint};
 

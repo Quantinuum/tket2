@@ -1,8 +1,8 @@
 //! Windowed greedy reduction of canonical Pauli graph operation sets.
 
-use crate::backend::TQESelectionBackend;
+use crate::backend::{CostHeuristic, PackedBackend};
 use crate::frontier::Frontier;
-use crate::packed_pg_slice::{PackedBackend, PackedOpMeta, PackedPGSlice};
+use crate::packed_pg_slice::{PackedOpMeta, PackedPGSlice};
 use crate::synthesis::{ParallelMode, synthesise_tableau};
 use crate::synthesis::{progress_bar, tqe_op, update_depth};
 use rand::{SeedableRng, rngs::StdRng};
@@ -14,7 +14,7 @@ use tk_pg_qm_tableau::Tableau;
 
 pub(crate) struct Reducer<P, C> {
     packed_backend: P,
-    cost_backend: C,
+    cost_heuristic: C,
     window_size: usize,
     pool_size: usize,
     top_up_size: usize,
@@ -26,11 +26,11 @@ pub(crate) struct Reducer<P, C> {
 impl<P, C> Reducer<P, C>
 where
     P: PackedBackend,
-    C: TQESelectionBackend + Sync,
+    C: CostHeuristic + Sync,
 {
     pub(crate) fn new(
         packed_backend: P,
-        cost_backend: C,
+        cost_heuristic: C,
         window_size: usize,
         pool_size: usize,
         top_up_size: usize,
@@ -41,7 +41,7 @@ where
         assert!(window_size > 0, "window size must be positive");
         Self {
             packed_backend,
-            cost_backend,
+            cost_heuristic,
             window_size,
             pool_size,
             top_up_size,
@@ -117,7 +117,7 @@ where
         let trailing_output = synthesise_tableau(
             trailing,
             &self.packed_backend,
-            &self.cost_backend,
+            &self.cost_heuristic,
             self.pool_size,
             self.top_up_size,
             qubit_depth,
@@ -203,7 +203,7 @@ where
                 output.extend(synthesise_tableau(
                     tableau,
                     &self.packed_backend,
-                    &self.cost_backend,
+                    &self.cost_heuristic,
                     self.pool_size,
                     self.top_up_size,
                     qubit_depth,
@@ -256,7 +256,7 @@ where
     ) {
         assert!(frontier.is_empty());
         frontier.rebuild(slice);
-        self.cost_backend.update(slice);
+        self.cost_heuristic.update(slice);
 
         loop {
             let emissions = frontier.pop_ops();
@@ -275,7 +275,7 @@ where
             };
             self.sample_packed_candidates(slice, frontier, sample_count, rng);
             let selected = self
-                .cost_backend
+                .cost_heuristic
                 .select_candidate(frontier.candidates(), qubit_depth);
             frontier.remove_candidate(&selected);
             let tqe = selected.gate.tqe;
@@ -297,10 +297,10 @@ where
         rng: &mut StdRng,
     ) {
         let gates = frontier.sample_gates(count, rng);
-        let cost_backend = &self.cost_backend;
+        let cost_heuristic = &self.cost_heuristic;
         let insert = |gate: &crate::frontier::FrontierReductionGate| {
             let stop = slice.stop_point(gate.tqe);
-            let cost = cost_backend.tqe_cost(slice, gate.tqe, stop);
+            let cost = cost_heuristic.tqe_cost(slice, gate.tqe, stop);
             frontier.insert_candidate(*gate, cost, Some(stop));
         };
         if self

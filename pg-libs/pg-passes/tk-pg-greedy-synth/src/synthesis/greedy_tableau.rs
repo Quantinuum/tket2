@@ -1,8 +1,7 @@
 use super::ParallelMode;
 use super::common::{progress_bar, tqe_op, update_depth};
-use crate::backend::TQESelectionBackend;
+use crate::backend::{CostHeuristic, PackedBackend};
 use crate::frontier::{Frontier, FrontierReductionGate, ReducedTableauPair};
-use crate::packed_pg_slice::PackedBackend;
 use rand::{SeedableRng, rngs::StdRng};
 use rayon::prelude::*;
 use tk_pg_bitpacked::{X_U8, Y_U8, Z_U8};
@@ -12,7 +11,7 @@ use tk_pg_qm_tableau::Tableau;
 pub(crate) fn synthesise_tableau<P, C>(
     mut tableau: Tableau,
     packed_backend: &P,
-    cost_backend: &C,
+    cost_heuristic: &C,
     pool_size: usize,
     top_up_size: usize,
     qubit_depth: &mut [u64],
@@ -22,7 +21,7 @@ pub(crate) fn synthesise_tableau<P, C>(
 ) -> PauliGraph
 where
     P: PackedBackend,
-    C: TQESelectionBackend + Sync,
+    C: CostHeuristic + Sync,
 {
     let n_qubits = tableau.get_n_qubits();
     assert!(n_qubits > 0);
@@ -54,13 +53,13 @@ where
         };
         sample_tableau_candidates(
             &tableau,
-            cost_backend,
+            cost_heuristic,
             &frontier,
             sample_count,
             &mut rng,
             parallel_mode,
         );
-        let selected = cost_backend.select_candidate(frontier.candidates(), qubit_depth);
+        let selected = cost_heuristic.select_candidate(frontier.candidates(), qubit_depth);
         frontier.remove_candidate(&selected);
         let tqe = selected.gate.tqe;
         update_depth(qubit_depth, tqe);
@@ -76,9 +75,9 @@ where
     output
 }
 
-fn sample_tableau_candidates<C: TQESelectionBackend + Sync>(
+fn sample_tableau_candidates<C: CostHeuristic + Sync>(
     tableau: &Tableau,
-    cost_backend: &C,
+    cost_heuristic: &C,
     frontier: &Frontier<C::Cost>,
     count: usize,
     rng: &mut StdRng,
@@ -86,7 +85,7 @@ fn sample_tableau_candidates<C: TQESelectionBackend + Sync>(
 ) {
     let gates = frontier.sample_gates(count, rng);
     let insert = |gate: &FrontierReductionGate| {
-        let cost = cost_backend.tqe_tableau_cost(tableau, gate.tqe);
+        let cost = cost_heuristic.tqe_tableau_cost(tableau, gate.tqe);
         frontier.insert_candidate(*gate, cost, None);
     };
     if parallel_mode.should_use_parallel(tableau.get_n_qubits() * 2, gates.len()) {

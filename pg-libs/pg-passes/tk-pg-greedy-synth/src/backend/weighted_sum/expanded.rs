@@ -1,4 +1,6 @@
 use super::WeightedSumStrategy;
+#[cfg(feature = "unstable_simd")]
+use crate::backend::simd_utils::dispatch_simd_tail;
 use crate::packed_pg_slice::{PackedOpMeta, PackedPGSlice, SliceBitPosition};
 
 #[cfg(feature = "unstable_simd")]

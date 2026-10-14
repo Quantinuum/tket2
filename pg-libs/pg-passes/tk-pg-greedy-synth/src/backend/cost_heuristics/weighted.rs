@@ -1,7 +1,7 @@
-//! Weighted cost implementation of `TQESelectionBackend`.
+//! Weighted cost implementation of `CostHeuristic`.
 
-use super::costing::{clip_last_words, cost_tableau, rebuild_unweighted_mask, unweighted_counts};
-use super::{CostKernel, TQESelectionBackend, WeightedSumStrategy};
+use super::common::{clip_last_words, cost_tableau, rebuild_unweighted_mask, unweighted_counts};
+use crate::backend::{CostHeuristic, CostKernel, WeightedSumStrategy};
 use crate::frontier::GateCandidate;
 use crate::packed_pg_slice::{Packed2QSlice, PackedOpMeta, PackedPGSlice, SliceIndex};
 use crate::tqe::TQE;
@@ -10,14 +10,14 @@ use tk_pg_bitpacked::u8_tqe_to_u64;
 use tk_pg_qm_tableau::Tableau;
 
 /// Stores cost metadata for a slice.
-struct GreedyCostMetadata {
+struct WeightedCostMetadata {
     black_box_weights: HashMap<SliceIndex, f64>,
     tableau_weight: f64,
     has_pair_ops: bool,
     unweighted_mask: Vec<u64>,
 }
 
-impl GreedyCostMetadata {
+impl WeightedCostMetadata {
     fn new() -> Self {
         Self {
             black_box_weights: HashMap::new(),
@@ -63,20 +63,20 @@ impl GreedyCostMetadata {
 /// Scores candidates by weighted reduction, with exponentially decreasing
 /// weights across successive commuting sets. Selects among the leading
 /// candidates by combining normalized weighted cost and projected depth.
-pub(crate) struct WeightedCostBackend<K, W>
+pub(crate) struct WeightedCosting<K, W>
 where
     K: CostKernel,
     W: WeightedSumStrategy,
 {
     kernel: K,
     weighted_sum: W,
-    metadata: GreedyCostMetadata,
+    metadata: WeightedCostMetadata,
     set_discount: f64,
     depth_weight: f64,
     max_selection_candidates: usize,
 }
 
-impl<K, W> WeightedCostBackend<K, W>
+impl<K, W> WeightedCosting<K, W>
 where
     K: CostKernel,
     W: WeightedSumStrategy,
@@ -103,7 +103,7 @@ where
         Self {
             kernel,
             weighted_sum,
-            metadata: GreedyCostMetadata::new(),
+            metadata: WeightedCostMetadata::new(),
             set_discount,
             depth_weight,
             max_selection_candidates,
@@ -160,7 +160,7 @@ where
     }
 }
 
-impl<K, W> TQESelectionBackend for WeightedCostBackend<K, W>
+impl<K, W> CostHeuristic for WeightedCosting<K, W>
 where
     K: CostKernel,
     W: WeightedSumStrategy,

@@ -1,6 +1,6 @@
 //! Shared calculations used by candidate selection policies.
 
-use super::CostKernel;
+use crate::backend::CostKernel;
 use crate::packed_pg_slice::{PackedOpMeta, PackedPGSlice, SliceIndex};
 use crate::tqe::TQE;
 use tk_pg_bitpacked::u8_tqe_to_u64;

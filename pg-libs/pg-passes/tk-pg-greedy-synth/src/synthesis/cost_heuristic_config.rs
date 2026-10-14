@@ -1,10 +1,10 @@
-/// Cost heuristic used to score and select TQE candidates.
+/// Configuration of the heuristic used to score and select TQE candidates.
 ///
 /// The default uses exponential set weights with a discount of 0.588,
 /// a depth weight of 0.3 and a selection limit of five candidates.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CostHeuristic {
+pub enum CostHeuristicConfig {
     /// Exponentially discounts later commuting sets and compares leading
     /// candidates using normalized weighted cost and projected depth.
     ExponentialWeightedSum {
@@ -24,7 +24,7 @@ pub enum CostHeuristic {
     Lexicographic,
 }
 
-impl Default for CostHeuristic {
+impl Default for CostHeuristicConfig {
     fn default() -> Self {
         Self::ExponentialWeightedSum {
             set_discount: 0.588,
