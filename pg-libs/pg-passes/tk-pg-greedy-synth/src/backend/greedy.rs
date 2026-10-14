@@ -1,5 +1,6 @@
-//! A greedy heuristic implementation of the `TQESelectionBackend` trait.
+//! Weighted cost implementation of `TQESelectionBackend`.
 
+use super::costing::{clip_last_words, cost_tableau, rebuild_unweighted_mask, unweighted_counts};
 use super::{CostKernel, TQESelectionBackend, WeightedSumStrategy};
 use crate::frontier::GateCandidate;
 use crate::packed_pg_slice::{Packed2QSlice, PackedOpMeta, PackedPGSlice, SliceIndex};
@@ -55,28 +56,6 @@ impl GreedyCostMetadata {
 
         self.tableau_weight = current_weight;
     }
-
-    /// Marks the packed positions that contribute to unweighted costs.
-    fn rebuild_unweighted(&mut self, slice: &PackedPGSlice) {
-        assert!(!slice.is_empty(), "cannot build weights for empty slice");
-
-        self.unweighted_mask.clear();
-        self.has_pair_ops = false;
-        for set in slice.op_sets() {
-            for (_, view) in set {
-                match view.meta {
-                    PackedOpMeta::Rotation(_) | PackedOpMeta::Measure(_) => {}
-                    PackedOpMeta::Reset(_) => self.has_pair_ops = true,
-                    PackedOpMeta::ConditionalBox(_) | PackedOpMeta::BlackBox(_) => continue,
-                }
-                let position = view.bit_range.0;
-                if position.chunk >= self.unweighted_mask.len() {
-                    self.unweighted_mask.resize(position.chunk + 1, 0);
-                }
-                self.unweighted_mask[position.chunk] |= 1 << position.bit;
-            }
-        }
-    }
 }
 
 /// A greedy TQE selection policy balancing weight reduction and circuit depth.
@@ -131,16 +110,8 @@ where
         }
     }
 
-    /// Computes weighted support cost changes for single operations and, when
-    /// present, aligned pair operations.
-    fn packed_cost(
-        &self,
-        view: Packed2QSlice<'_>,
-        gate_z_q0: u64,
-        gate_x_q0: u64,
-        gate_z_q1: u64,
-        gate_x_q1: u64,
-    ) -> f64 {
+    fn packed_cost(&self, view: Packed2QSlice<'_>, tqe: TQE) -> f64 {
+        let (gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1) = u8_tqe_to_u64(tqe.gate_type);
         let mut increases = vec![0; view.zb_q0.len()];
         let mut decreases = vec![0; view.zb_q0.len()];
         self.kernel.single_cost_masks(
@@ -180,29 +151,13 @@ where
 
     fn cost_delta(&self, increases: &[u64], decreases: &[u64]) -> f64 {
         if self.set_discount == 1.0 {
-            increases
-                .iter()
-                .zip(decreases)
-                .zip(&self.metadata.unweighted_mask)
-                .map(|((increase, decrease), mask)| {
-                    (increase & mask).count_ones() as i64 - (decrease & mask).count_ones() as i64
-                })
-                .sum::<i64>() as f64
+            let (increases, decreases) =
+                unweighted_counts(&self.metadata.unweighted_mask, increases, decreases);
+            (increases - decreases) as f64
         } else {
             self.weighted_sum.weighted_delta(increases, decreases)
         }
     }
-}
-
-fn clip_last_words(increases: &mut [u64], decreases: &mut [u64], last_chunk_mask: u64) {
-    let last_increase = increases
-        .last_mut()
-        .expect("packed cost mask must contain at least one word");
-    let last_decrease = decreases
-        .last_mut()
-        .expect("packed cost mask must contain at least one word");
-    *last_increase &= last_chunk_mask;
-    *last_decrease &= last_chunk_mask;
 }
 
 impl<K, W> TQESelectionBackend for WeightedCostBackend<K, W>
@@ -214,7 +169,8 @@ where
 
     fn update(&mut self, slice: &PackedPGSlice) {
         if self.set_discount == 1.0 {
-            self.metadata.rebuild_unweighted(slice);
+            self.metadata.has_pair_ops =
+                rebuild_unweighted_mask(slice, &mut self.metadata.unweighted_mask);
         } else {
             self.weighted_sum.prepare(slice, self.set_discount);
             self.metadata.rebuild(slice, self.set_discount);
@@ -222,23 +178,8 @@ where
     }
 
     fn tqe_cost(&self, slice: &PackedPGSlice, tqe: TQE, stop: SliceIndex) -> Self::Cost {
-        let (gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1) = u8_tqe_to_u64(tqe.gate_type);
-        let cost = self.packed_cost(
-            slice.split_ref(tqe.q0, tqe.q1, stop),
-            gate_z_q0,
-            gate_x_q0,
-            gate_z_q1,
-            gate_x_q1,
-        );
-        let tableau = if stop.is_end() {
-            slice.trailing_tableau()
-        } else {
-            let PackedOpMeta::BlackBox(black_box) = slice.op(stop) else {
-                panic!("cost stop does not identify a black box")
-            };
-            black_box.tableau()
-        };
-        let tableau_cost = self.tqe_tableau_cost(tableau, tqe);
+        let cost = self.packed_cost(slice.split_ref(tqe.q0, tqe.q1, stop), tqe);
+        let tableau_cost = self.tqe_tableau_cost(cost_tableau(slice, stop), tqe);
         if self.set_discount == 1.0 {
             return cost + tableau_cost;
         }

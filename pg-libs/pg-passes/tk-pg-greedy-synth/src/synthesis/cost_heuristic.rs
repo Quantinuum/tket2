@@ -15,6 +15,13 @@ pub enum CostHeuristic {
         /// Maximum number of cheapest valid candidates compared. Must be positive.
         max_selection_candidates: usize,
     },
+    /// Ranks candidates by unweighted cost reduction, then by the number of
+    /// operations improved and worsened. Circuit depth does not affect selection.
+    ///
+    /// Uses the integer tuple ranking described in
+    /// [Symphony](https://arxiv.org/abs/2608.11579), applied to the current
+    /// costing window and its attached or trailing tableau.
+    Lexicographic,
 }
 
 impl Default for CostHeuristic {

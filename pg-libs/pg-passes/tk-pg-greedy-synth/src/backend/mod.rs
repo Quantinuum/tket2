@@ -93,7 +93,9 @@ macro_rules! dispatch_simd_tail {
     };
 }
 
+mod costing;
 mod greedy;
+mod lexicographic;
 mod scalar;
 #[cfg(feature = "unstable_simd")]
 mod simd;
@@ -101,6 +103,7 @@ mod tqe_cost;
 mod weighted_sum;
 
 pub(crate) use greedy::WeightedCostBackend;
+pub(crate) use lexicographic::LexicographicCostBackend;
 pub(crate) use scalar::ScalarBackend;
 #[cfg(feature = "unstable_simd")]
 pub(crate) use simd::SimdBackend;
@@ -149,6 +152,20 @@ pub(crate) trait CostKernel {
         decreases: &mut [u64],
     );
 
+    /// Counts paired strings whose unweighted cost increases or decreases,
+    /// returning `(increases, decreases)`.
+    fn unweighted_pair_counts(
+        &self,
+        zb_q0: &[u64],
+        xb_q0: &[u64],
+        zb_q1: &[u64],
+        xb_q1: &[u64],
+        gate_z_q0: u64,
+        gate_x_q0: u64,
+        gate_z_q1: u64,
+        gate_x_q1: u64,
+    ) -> (i64, i64);
+
     /// Computes the signed unweighted cost change for paired strings.
     fn unweighted_pair_cost(
         &self,
@@ -160,7 +177,12 @@ pub(crate) trait CostKernel {
         gate_x_q0: u64,
         gate_z_q1: u64,
         gate_x_q1: u64,
-    ) -> i64;
+    ) -> i64 {
+        let (increases, decreases) = self.unweighted_pair_counts(
+            zb_q0, xb_q0, zb_q1, xb_q1, gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1,
+        );
+        increases - decreases
+    }
 }
 
 use crate::frontier::GateCandidate;

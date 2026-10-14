@@ -307,6 +307,7 @@ fn test_empty_graph(#[case] n_qubits: usize) {
 
 #[rstest]
 #[case::default(GreedySynthPass::new())]
+#[case::lexicographic(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::Lexicographic))]
 #[case::small_window(GreedySynthPass::new().with_window_size(1))]
 #[case::small_pool(GreedySynthPass::new().with_pool_size(4).with_top_up_size(2))]
 #[case::unweighted(GreedySynthPass::new().with_cost_heuristic(CostHeuristic::ExponentialWeightedSum {
