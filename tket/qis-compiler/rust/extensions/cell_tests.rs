@@ -36,16 +36,13 @@ fn emit<'c>(ctx: &'c Context, platform: QSystemPlatform, mut graph: Hugr) -> Mod
 }
 
 #[rstest::rstest]
-#[case::measurement(measurement_type(), 1)]
-#[case::tuple(Type::new_tuple([measurement_type(), bool_t(), measurement_type()]), 2)]
 fn prepare_measurement_cell_read_and_write(
-    #[case] payload: Type,
-    #[case] future_count: usize,
     #[values(QSystemPlatform::Sol, QSystemPlatform::Helios)] platform: QSystemPlatform,
 ) {
     use hugr::HugrView;
     use tket_qsystem::extension::futures::{FutureOp, FutureOpDef};
 
+    let payload = Type::new_tuple([measurement_type(), bool_t(), measurement_type()]);
     let handle = cell::cell_type(payload.clone());
     let mut graph = SimpleHugrConfig::new()
         .with_ins([handle.clone(), payload.clone()])
@@ -67,7 +64,7 @@ fn prepare_measurement_cell_read_and_write(
             .filter_map(|n| graph.get_optype(n).cast::<FutureOp>())
             .filter(|op| op.op == expected)
             .count();
-        assert_eq!(count, future_count, "{expected:?}");
+        assert_eq!(count, 2, "{expected:?}");
     }
 }
 

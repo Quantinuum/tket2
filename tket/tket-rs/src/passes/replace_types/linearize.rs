@@ -321,14 +321,14 @@ impl Linearizer for CallbackHandler<'_> {
                             std::iter::repeat_n(inp, num_outports).collect::<Vec<_>>()
                         } else {
                             let recipe = self.copy_discard_op(ty, num_outports)?;
-                            if let NodeTemplate::LinkedHugr(_, next) = &recipe {
+                            if let Some(next) = recipe.linking_policy() {
                                 // The outer template has one linking policy. Where recipes
                                 // disagree, let the linker report conflicting definitions.
                                 policy = Some(match policy {
-                                    Some(ref prior) if prior != next => {
+                                    Some(ref prior) if prior != &next => {
                                         NameLinkingPolicy::default()
                                     }
-                                    _ => next.clone(),
+                                    _ => next,
                                 });
                             }
                             recipe
@@ -356,43 +356,36 @@ impl Linearizer for CallbackHandler<'_> {
                     case_b.finish_with_outputs(outputs).unwrap();
                 }
                 // A variant's copy/discard recipe can reference module-level functions.
-                Ok(NodeTemplate::LinkedHugr(
-                    Box::new(cb.finish_hugr().map_err(|e| build_error(e.into()))?),
-                    policy.unwrap_or_default(),
+                Ok(NodeTemplate::from_region(
+                    cb.finish_hugr().map_err(|e| build_error(e.into()))?,
+                    policy,
                 ))
             }
             Term::ExtensionType(cty) => {
                 if let Some((copy, discard)) = self.linearizer.copy_discard.get(cty) {
-                    Ok(if num_outports == 0 {
-                        discard.clone()
-                    } else {
-                        let mut dfb = DFGBuilder::new(inout_sig(
-                            [typ.clone()],
-                            vec![typ.clone(); num_outports],
-                        ))
-                        .unwrap();
-                        super::bind_template_params(&mut dfb, self.params);
-                        let [mut src] = dfb.input_wires_arr();
-                        let mut outputs = vec![];
-                        for _ in 0..num_outports - 1 {
-                            let [out0, out1] = copy
-                                .clone()
-                                .add(&mut dfb, [src])
-                                .map_err(build_error)?
-                                .outputs_arr();
-                            outputs.push(out0);
-                            src = out1;
-                        }
-                        outputs.push(src);
-                        let graph =
-                            Box::new(dfb.finish_hugr_with_outputs(outputs).map_err(build_error)?);
-                        match copy {
-                            NodeTemplate::LinkedHugr(_, policy) => {
-                                NodeTemplate::LinkedHugr(graph, policy.clone())
-                            }
-                            _ => NodeTemplate::CompoundOp(graph),
-                        }
-                    })
+                    match num_outports {
+                        0 => return Ok(discard.clone()),
+                        2 => return Ok(copy.clone()),
+                        _ => {}
+                    }
+                    let mut dfb =
+                        DFGBuilder::new(inout_sig([typ.clone()], vec![typ.clone(); num_outports]))
+                            .unwrap();
+                    super::bind_template_params(&mut dfb, self.params);
+                    let [mut src] = dfb.input_wires_arr();
+                    let mut outputs = vec![];
+                    for _ in 0..num_outports - 1 {
+                        let [out0, out1] = copy
+                            .clone()
+                            .add(&mut dfb, [src])
+                            .map_err(build_error)?
+                            .outputs_arr();
+                        outputs.push(out0);
+                        src = out1;
+                    }
+                    outputs.push(src);
+                    let graph = dfb.finish_hugr_with_outputs(outputs).map_err(build_error)?;
+                    Ok(NodeTemplate::from_region(graph, copy.linking_policy()))
                 } else {
                     let copy_discard_fn = self
                         .linearizer

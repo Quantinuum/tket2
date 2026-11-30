@@ -164,7 +164,7 @@ fn copy_discard_cell(
     bind_template_params(&mut builder, linearizer.params);
     let [mut handle] = builder.input_wires_arr();
     let mut outputs = Vec::with_capacity(uses);
-    let mut policy = NameLinkingPolicy::default();
+    let mut policy = None;
     if uses == 0 {
         let released = builder.add_free_cell(handle, payload.clone()).unwrap();
         if !payload.copyable() {
@@ -184,8 +184,8 @@ fn copy_discard_cell(
         }
         outputs.push(handle);
     }
-    Ok(NodeTemplate::LinkedHugr(
-        Box::new(builder.finish_hugr_with_outputs(outputs).unwrap()),
+    Ok(NodeTemplate::from_region(
+        builder.finish_hugr_with_outputs(outputs).unwrap(),
         policy,
     ))
 }
@@ -206,7 +206,7 @@ fn linear_cell_read(
         .copy_discard_op(&payload, 2)?;
     // A linked copy recipe can bring its own helpers (e.g. array.scan callbacks).
     // Preserve its linking policy when the enclosing Map is inserted.
-    let policy = copy.linking_policy();
+    let policy = copy.linking_policy().unwrap_or_default();
     let build = || -> Result<_, BuildError> {
         let cell = cell_type(payload.clone());
         let mut builder = DFGBuilder::new(inout_sig([cell.clone()], [cell, payload.clone()]))?;
@@ -263,8 +263,8 @@ fn linear_cell_write(
     discard
         .add(&mut builder, [old])
         .map_err(|e| LinearizeError::NestedTemplateError(Box::new(payload), Box::new(e)))?;
-    Ok(Some(NodeTemplate::LinkedHugr(
-        Box::new(builder.finish_hugr_with_outputs([handle]).unwrap()),
+    Ok(Some(NodeTemplate::from_region(
+        builder.finish_hugr_with_outputs([handle]).unwrap(),
         policy,
     )))
 }
