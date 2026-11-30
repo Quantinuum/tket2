@@ -516,7 +516,6 @@ extern "C" fn hook_dup(ptr: *mut u8) {
     ALLOCATIONS.with_borrow_mut(|allocs| {
         let allocation = allocs.get_mut(&(ptr as usize)).unwrap();
         allocation.check_guards(ptr);
-        assert!(!allocation.locked, "Dup entered with payload lock held");
         allocation.refs = allocation.refs.checked_add(1).unwrap();
     });
     event("dup");
@@ -525,9 +524,9 @@ extern "C" fn hook_release(ptr: *mut u8, destination: *mut u8) -> bool {
     let last = ALLOCATIONS.with_borrow_mut(|allocs| {
         let allocation = allocs.get_mut(&(ptr as usize)).unwrap();
         allocation.check_guards(ptr);
-        assert!(!allocation.locked, "Free entered with payload lock held");
         allocation.refs = allocation.refs.checked_sub(1).unwrap();
         if allocation.refs == 0 {
+            assert!(!allocation.locked, "Map must retain an owner");
             allocs.remove(&(ptr as usize))
         } else {
             None

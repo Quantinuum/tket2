@@ -212,6 +212,8 @@ fn mapped(reenter: bool) -> Hugr {
             let alias = if reenter {
                 cb.add_read_cell(alias, ty.clone()).unwrap().0
             } else {
+                let (alias, extra) = cb.add_dup_cell(alias, ty.clone()).unwrap();
+                cb.add_free_cell(extra, ty.clone()).unwrap();
                 alias
             };
             let one = cb.add_load_value(ConstInt::new_u(6, 1).unwrap());
@@ -241,7 +243,7 @@ fn mapped(reenter: bool) -> Hugr {
 }
 
 #[test]
-fn cell_map_releases_checked_lock() {
+fn cell_map_can_duplicate_and_release_an_alias() {
     HEAP.with_borrow_mut(|h| *h = Heap::default());
     let ctx = Context::create();
     let module = emit(&ctx, QSystemPlatform::Helios, mapped(false));

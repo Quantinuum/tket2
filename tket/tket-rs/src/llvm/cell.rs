@@ -49,8 +49,8 @@ use hugr::llvm::{
 /// live cell have the same address, and distinct live cells have distinct addresses.
 /// Every successful creation or duplication supplies one linear owner.
 ///
-/// Lifecycle hooks are called without the payload lock held and own any required
-/// synchronization. Access hooks keep a live owner and provide mutual exclusion
+/// Lifecycle hooks own their synchronization. A Map callback can retain and
+/// release other owners while it holds the payload lock. Access hooks provide mutual exclusion
 /// and acquire/release synchronization for concurrent accesses. Hooks must leave
 /// the builder at the end of an unterminated basic block. Runtime failure must
 /// terminate execution rather than return a consumed or invalid handle.
@@ -66,7 +66,7 @@ pub trait CellCodegen: Clone {
         value: BasicValueEnum<'c>,
     ) -> Result<PointerValue<'c>>;
 
-    /// Retain one additional owner of `ptr` without copying the stored value.
+    /// Retain one additional owner of `ptr`, including from inside a Map callback.
     /// `value_ty` is the LLVM type of that value, not the backend's storage layout.
     /// Both output handles have the same identity as `ptr`.
     fn emit_dup<'c, H: HugrView<Node = Node>>(
@@ -80,11 +80,12 @@ pub trait CellCodegen: Clone {
     ///
     /// On the last owner, move the stored value to `destination` before reclaiming
     /// storage and any synchronization resources. Otherwise leave the destination
-    /// untouched. It is disjoint, writable storage aligned for `value_ty`, including
+    /// untouched. A Map callback may release an alias while Map owns its handle.
+    /// The destination is disjoint, writable storage aligned for `value_ty`, including
     /// a non-null buffer for zero-sized values. No payload destructor is requested.
     ///
-    /// The caller holds no lock and will never use this owner or unlock it after
-    /// the call. Complete any locking, extraction and teardown inside this hook.
+    /// The caller consumes this owner. Complete any locking, extraction and
+    /// teardown inside this hook.
     /// The caller loads the destination only on the true branch.
     fn emit_free<'c, H: HugrView<Node = Node>>(
         &self,
@@ -220,10 +221,8 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
         ptr: PointerValue<'c>,
         value_ty: BasicTypeEnum<'c>,
     ) -> Result<()> {
-        self.emit_lock(ctx, ptr)?;
         let (count, _) = counted_fields(ctx, ptr, value_ty)?;
-        emit_counted_dup(ctx, &self.prelude, &self.refcount_overflow_error, count)?;
-        self.emit_unlock(ctx, ptr)
+        emit_counted_dup(ctx, &self.prelude, &self.refcount_overflow_error, count)
     }
 
     fn emit_free<'c, H: HugrView<Node = Node>>(
@@ -233,10 +232,10 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
         value_ty: BasicTypeEnum<'c>,
         destination: PointerValue<'c>,
     ) -> Result<IntValue<'c>> {
-        self.emit_lock(ctx, ptr)?;
+        // Map retains an owner throughout its callback, so a release inside
+        // that callback cannot take the last-owner branch and touch the payload.
         let (count, value) = counted_fields(ctx, ptr, value_ty)?;
         let last = emit_counted_take(ctx, count, value, value_ty, destination)?;
-        self.emit_unlock(ctx, ptr)?;
         emit_free_if_last(ctx, &self.heap, ptr, last)?;
         Ok(last)
     }
