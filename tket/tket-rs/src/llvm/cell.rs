@@ -25,7 +25,7 @@ use anyhow::{Result, anyhow, bail};
 use hugr::llvm::inkwell::{
     self, IntPredicate,
     context::Context,
-    types::{BasicType, BasicTypeEnum, StructType},
+    types::{BasicTypeEnum, StructType},
     values::{BasicValueEnum, IntValue, PointerValue},
 };
 use hugr_core::{
@@ -133,61 +133,14 @@ pub trait CellCodegen: Clone {
 pub struct DefaultCellCodegen<PCG, ACG> {
     prelude: PCG,
     heap: ACG,
-    allocation_error: ConstError,
-    refcount_overflow_error: ConstError,
-    already_locked_error: ConstError,
-    not_locked_error: ConstError,
 }
+
+const CELL_ERROR_SIGNAL: u32 = 2;
+
 impl<PCG: PreludeCodegen, ACG: ArrayCodegen> DefaultCellCodegen<PCG, ACG> {
-    /// Default allocation-failure signal, preserving the prelude error convention.
-    pub const ALLOCATION_FAILURE_SIGNAL: u32 = 2;
-    /// Default reference-count overflow signal.
-    pub const REFCOUNT_OVERFLOW_SIGNAL: u32 = 2;
-    /// Default reentrant-lock signal.
-    pub const ALREADY_LOCKED_SIGNAL: u32 = 2;
-    /// Default unmatched-unlock signal.
-    pub const NOT_LOCKED_SIGNAL: u32 = 2;
-
-    /// Replace the error emitted when heap allocation returns null.
-    pub fn with_allocation_error(mut self, error: ConstError) -> Self {
-        self.allocation_error = error;
-        self
-    }
-    /// Replace the error emitted when retaining would overflow the count.
-    pub fn with_refcount_overflow_error(mut self, error: ConstError) -> Self {
-        self.refcount_overflow_error = error;
-        self
-    }
-    /// Replace the error emitted on reentrant locking.
-    pub fn with_already_locked_error(mut self, error: ConstError) -> Self {
-        self.already_locked_error = error;
-        self
-    }
-    /// Replace the error emitted when unlocking an unlocked cell.
-    pub fn with_not_locked_error(mut self, error: ConstError) -> Self {
-        self.not_locked_error = error;
-        self
-    }
-
     /// Use the same heap and panic implementations selected for other extensions.
     pub fn new(prelude: PCG, heap: ACG) -> Self {
-        Self {
-            prelude,
-            heap,
-            allocation_error: ConstError::new(
-                Self::ALLOCATION_FAILURE_SIGNAL,
-                "Cell allocation failed",
-            ),
-            refcount_overflow_error: ConstError::new(
-                Self::REFCOUNT_OVERFLOW_SIGNAL,
-                "Cell reference count overflow",
-            ),
-            already_locked_error: ConstError::new(
-                Self::ALREADY_LOCKED_SIGNAL,
-                "Cell is already locked",
-            ),
-            not_locked_error: ConstError::new(Self::NOT_LOCKED_SIGNAL, "Cell is not locked"),
-        }
+        Self { prelude, heap }
     }
 }
 impl<PCG: PreludeCodegen + Default, ACG: ArrayCodegen + Default> Default
@@ -204,14 +157,19 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
         value: BasicValueEnum<'c>,
     ) -> Result<PointerValue<'c>> {
         let layout = counted_layout(ctx.iw_context(), value.get_type());
-        let ptr = emit_alloc_checked(
-            ctx,
-            &self.heap,
-            &self.prelude,
-            &self.allocation_error,
-            layout,
-        )?;
-        emit_counted_init(ctx, ptr, value)?;
+        let size = layout
+            .size_of()
+            .ok_or_else(|| anyhow!("Unsized cell storage"))?;
+        let ptr = self.heap.emit_allocate_array(ctx, size)?;
+        let failed = ctx.builder().build_is_null(ptr, "cell.alloc.failed")?;
+        panic_if(ctx, &self.prelude, failed, "Cell allocation failed")?;
+        let (count, value_ptr) = counted_fields(ctx, ptr, value.get_type())?;
+        ctx.builder()
+            .build_store(count, ctx.iw_context().i64_type().const_int(1, false))?;
+        let flag = lock_field(ctx, ptr)?;
+        ctx.builder()
+            .build_store(flag, ctx.iw_context().bool_type().const_zero())?;
+        ctx.builder().build_store(value_ptr, value)?;
         Ok(ptr)
     }
 
@@ -221,8 +179,29 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
         ptr: PointerValue<'c>,
         value_ty: BasicTypeEnum<'c>,
     ) -> Result<()> {
-        let (count, _) = counted_fields(ctx, ptr, value_ty)?;
-        emit_counted_dup(ctx, &self.prelude, &self.refcount_overflow_error, count)
+        let (count_ptr, _) = counted_fields(ctx, ptr, value_ty)?;
+        let ty = ctx.iw_context().i64_type();
+        let count = ctx
+            .builder()
+            .build_load(ty, count_ptr, "")?
+            .into_int_value();
+        let overflow = ctx.builder().build_int_compare(
+            IntPredicate::EQ,
+            count,
+            ty.const_all_ones(),
+            "cell.refcount.overflow",
+        )?;
+        panic_if(
+            ctx,
+            &self.prelude,
+            overflow,
+            "Cell reference count overflow",
+        )?;
+        let count = ctx
+            .builder()
+            .build_int_add(count, ty.const_int(1, false), "")?;
+        ctx.builder().build_store(count_ptr, count)?;
+        Ok(())
     }
 
     fn emit_free<'c, H: HugrView<Node = Node>>(
@@ -234,9 +213,35 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
     ) -> Result<IntValue<'c>> {
         // Map retains an owner throughout its callback, so a release inside
         // that callback cannot take the last-owner branch and touch the payload.
-        let (count, value) = counted_fields(ctx, ptr, value_ty)?;
-        let last = emit_counted_take(ctx, count, value, value_ty, destination)?;
-        emit_free_if_last(ctx, &self.heap, ptr, last)?;
+        let (count_ptr, value_ptr) = counted_fields(ctx, ptr, value_ty)?;
+        let ty = ctx.iw_context().i64_type();
+        let count = ctx
+            .builder()
+            .build_load(ty, count_ptr, "")?
+            .into_int_value();
+        let count = ctx
+            .builder()
+            .build_int_sub(count, ty.const_int(1, false), "")?;
+        ctx.builder().build_store(count_ptr, count)?;
+        let last = ctx.builder().build_int_compare(
+            IntPredicate::EQ,
+            count,
+            ty.const_zero(),
+            "cell.last",
+        )?;
+        let take = ctx.iw_context().append_basic_block(ctx.func(), "cell.take");
+        let exit = ctx
+            .iw_context()
+            .append_basic_block(ctx.func(), "cell.taken");
+        ctx.builder().build_conditional_branch(last, take, exit)?;
+        ctx.builder().position_at_end(take);
+        let value = ctx
+            .builder()
+            .build_load(value_ty, value_ptr, "cell.take.value")?;
+        ctx.builder().build_store(destination, value)?;
+        self.heap.emit_free_array(ctx, ptr)?;
+        ctx.builder().build_unconditional_branch(exit)?;
+        ctx.builder().position_at_end(exit);
         Ok(last)
     }
 
@@ -259,7 +264,7 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
             .builder()
             .build_load(ctx.iw_context().bool_type(), flag, "cell.locked")?
             .into_int_value();
-        panic_if(ctx, &self.prelude, locked, &self.already_locked_error)?;
+        panic_if(ctx, &self.prelude, locked, "Cell is already locked")?;
         ctx.builder()
             .build_store(flag, ctx.iw_context().bool_type().const_int(1, false))?;
         Ok(())
@@ -275,7 +280,7 @@ impl<PCG: PreludeCodegen, ACG: ArrayCodegen> CellCodegen for DefaultCellCodegen<
             .build_load(ctx.iw_context().bool_type(), flag, "cell.locked")?
             .into_int_value();
         let unlocked = ctx.builder().build_not(locked, "")?;
-        panic_if(ctx, &self.prelude, unlocked, &self.not_locked_error)?;
+        panic_if(ctx, &self.prelude, unlocked, "Cell is not locked")?;
         ctx.builder()
             .build_store(flag, ctx.iw_context().bool_type().const_zero())?;
         Ok(())
@@ -307,22 +312,6 @@ fn counted_layout<'c>(ctx: &'c Context, value_ty: BasicTypeEnum<'c>) -> StructTy
     )
 }
 
-fn emit_alloc_checked<'c, H: HugrView<Node = Node>>(
-    ctx: &mut EmitFuncContext<'c, '_, H>,
-    heap: &impl ArrayCodegen,
-    prelude: &impl PreludeCodegen,
-    error: &ConstError,
-    layout: impl BasicType<'c>,
-) -> Result<PointerValue<'c>> {
-    let size = layout
-        .size_of()
-        .ok_or_else(|| anyhow!("Unsized cell storage"))?;
-    let ptr = heap.emit_allocate_array(ctx, size)?;
-    let failed = ctx.builder().build_is_null(ptr, "cell.alloc.failed")?;
-    panic_if(ctx, prelude, failed, error)?;
-    Ok(ptr)
-}
-
 fn counted_fields<'c, H: HugrView<Node = Node>>(
     ctx: &mut EmitFuncContext<'c, '_, H>,
     payload: PointerValue<'c>,
@@ -335,100 +324,6 @@ fn counted_fields<'c, H: HugrView<Node = Node>>(
         ctx.builder()
             .build_struct_gep(layout, payload, 2, "cell.value")?,
     ))
-}
-
-fn emit_counted_init<'c, H: HugrView<Node = Node>>(
-    ctx: &mut EmitFuncContext<'c, '_, H>,
-    payload: PointerValue<'c>,
-    value: BasicValueEnum<'c>,
-) -> Result<()> {
-    let (count, value_ptr) = counted_fields(ctx, payload, value.get_type())?;
-    ctx.builder()
-        .build_store(count, ctx.iw_context().i64_type().const_int(1, false))?;
-    let flag = lock_field(ctx, payload)?;
-    ctx.builder()
-        .build_store(flag, ctx.iw_context().bool_type().const_zero())?;
-    ctx.builder().build_store(value_ptr, value)?;
-    Ok(())
-}
-
-fn emit_counted_dup<'c, H: HugrView<Node = Node>>(
-    ctx: &mut EmitFuncContext<'c, '_, H>,
-    prelude: &impl PreludeCodegen,
-    error: &ConstError,
-    count_ptr: PointerValue<'c>,
-) -> Result<()> {
-    let ty = ctx.iw_context().i64_type();
-    let count = ctx
-        .builder()
-        .build_load(ty, count_ptr, "")?
-        .into_int_value();
-    let overflow = ctx.builder().build_int_compare(
-        IntPredicate::EQ,
-        count,
-        ty.const_all_ones(),
-        "cell.refcount.overflow",
-    )?;
-    panic_if(ctx, prelude, overflow, error)?;
-    let count = ctx
-        .builder()
-        .build_int_add(count, ty.const_int(1, false), "")?;
-    ctx.builder().build_store(count_ptr, count)?;
-    Ok(())
-}
-
-fn emit_counted_take<'c, H: HugrView<Node = Node>>(
-    ctx: &mut EmitFuncContext<'c, '_, H>,
-    count_ptr: PointerValue<'c>,
-    value_ptr: PointerValue<'c>,
-    value_ty: BasicTypeEnum<'c>,
-    destination: PointerValue<'c>,
-) -> Result<IntValue<'c>> {
-    let ty = ctx.iw_context().i64_type();
-    let count = ctx
-        .builder()
-        .build_load(ty, count_ptr, "")?
-        .into_int_value();
-    let count = ctx
-        .builder()
-        .build_int_sub(count, ty.const_int(1, false), "")?;
-    ctx.builder().build_store(count_ptr, count)?;
-    let last =
-        ctx.builder()
-            .build_int_compare(IntPredicate::EQ, count, ty.const_zero(), "cell.last")?;
-    let take = ctx.iw_context().append_basic_block(ctx.func(), "cell.take");
-    let exit = ctx
-        .iw_context()
-        .append_basic_block(ctx.func(), "cell.taken");
-    ctx.builder().build_conditional_branch(last, take, exit)?;
-    ctx.builder().position_at_end(take);
-    let value = ctx
-        .builder()
-        .build_load(value_ty, value_ptr, "cell.take.value")?;
-    ctx.builder().build_store(destination, value)?;
-    ctx.builder().build_unconditional_branch(exit)?;
-    ctx.builder().position_at_end(exit);
-    Ok(last)
-}
-
-fn emit_free_if_last<'c, H: HugrView<Node = Node>>(
-    ctx: &mut EmitFuncContext<'c, '_, H>,
-    heap: &impl ArrayCodegen,
-    ptr: PointerValue<'c>,
-    last: IntValue<'c>,
-) -> Result<()> {
-    let free = ctx
-        .iw_context()
-        .append_basic_block(ctx.func(), "cell.destroy");
-    let exit = ctx
-        .iw_context()
-        .append_basic_block(ctx.func(), "cell.released");
-    ctx.builder().build_conditional_branch(last, free, exit)?;
-    ctx.builder().position_at_end(free);
-    heap.emit_free_array(ctx, ptr)?;
-    ctx.builder().build_unconditional_branch(exit)?;
-    ctx.builder().position_at_end(exit);
-    Ok(())
 }
 
 fn value_buffer<'c, H: HugrView<Node = Node>>(
@@ -485,7 +380,7 @@ fn panic_if<H: HugrView<Node = Node>>(
     ctx: &mut EmitFuncContext<H>,
     prelude: &impl PreludeCodegen,
     cond: IntValue,
-    error: &ConstError,
+    message: &str,
 ) -> Result<()> {
     let failed = ctx
         .iw_context()
@@ -496,7 +391,7 @@ fn panic_if<H: HugrView<Node = Node>>(
     ctx.builder()
         .build_conditional_branch(cond, failed, success)?;
     ctx.builder().position_at_end(failed);
-    let err = prelude.emit_const_error(ctx, error)?;
+    let err = prelude.emit_const_error(ctx, &ConstError::new(CELL_ERROR_SIGNAL, message))?;
     prelude.emit_panic(ctx, err)?;
     ctx.builder().build_unreachable()?;
     ctx.builder().position_at_end(success);

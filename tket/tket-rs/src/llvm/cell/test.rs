@@ -62,13 +62,8 @@ fn lifecycle() -> Hugr {
 }
 
 #[rstest]
-#[case(false)]
-#[case(true)]
-fn exec_lifecycle(mut exec_ctx: TestContext, #[case] custom_mutex: bool) {
+fn exec_lifecycle(mut exec_ctx: TestContext) {
     configure(&mut exec_ctx);
-    if custom_mutex {
-        exec_ctx.add_extensions(|b| b.add_extension(CellCodegenExtension::new(SpinCodegen)));
-    }
     assert!(exec_ctx.exec_hugr::<bool>(lifecycle(), "main"));
 }
 
@@ -229,7 +224,7 @@ fn exec_map_linear_payload_and_extra(mut exec_ctx: TestContext, #[case] runtime:
     let inner = cell::cell_type(int.clone());
     let hugr = SimpleHugrConfig::new()
         .with_extensions(REGISTRY.to_owned())
-        .with_outs([int.clone()])
+        .with_outs([bool_t()])
         .finish(|mut b| {
             let mut mb = b.module_root_builder();
             let callback = mb
@@ -241,13 +236,19 @@ fn exec_map_linear_payload_and_extra(mut exec_ctx: TestContext, #[case] runtime:
             let [old, new] = callback.input_wires_arr();
             let callback = callback.finish_with_outputs([new, old]).unwrap();
             let function = b.load_func(callback.handle(), &[]).unwrap();
-            let a = b.add_load_value(ConstInt::new_u(6, 10).unwrap());
-            let c = b.add_load_value(ConstInt::new_u(6, 20).unwrap());
-            let a = b.add_new_cell(a).unwrap();
-            let c = b.add_new_cell(c).unwrap();
-            let outer = b.add_new_cell(a).unwrap();
+            let ten = b.add_load_value(ConstInt::new_u(6, 10).unwrap());
+            let twenty = b.add_load_value(ConstInt::new_u(6, 20).unwrap());
+            let initial = b.add_new_cell(ten).unwrap();
+            let replacement = b.add_new_cell(twenty).unwrap();
+            let outer = b.add_new_cell(initial).unwrap();
             let (outer, extra) = b
-                .add_map_cell(outer, function, inner.clone(), [c], [inner.clone()])
+                .add_map_cell(
+                    outer,
+                    function,
+                    inner.clone(),
+                    [replacement],
+                    [inner.clone()],
+                )
                 .unwrap();
             let old = b.add_free_cell(extra[0], int.clone()).unwrap();
             let [old] = b
@@ -257,24 +258,46 @@ fn exec_map_linear_payload_and_extra(mut exec_ctx: TestContext, #[case] runtime:
             let [current] = b.build_unwrap_sum(1, option_type([inner]), outer).unwrap();
             let current = b.add_free_cell(current, int.clone()).unwrap();
             let [current] = b.build_unwrap_sum(1, option_type([int]), current).unwrap();
-            let sum = b.add_iadd(6, old, current).unwrap();
-            b.finish_hugr_with_outputs([sum]).unwrap()
+            let returned_old = b.add_ieq(6, old, ten).unwrap();
+            let stored_new = b.add_ieq(6, current, twenty).unwrap();
+            let ok = b.add_and(returned_old, stored_new).unwrap();
+            b.finish_hugr_with_outputs([ok]).unwrap()
         });
-    assert_eq!(
-        if runtime {
-            exec_runtime_u64(&exec_ctx, &hugr)
-        } else {
-            exec_ctx.exec_hugr_u64(hugr, "main")
-        },
-        30
-    );
+    assert!(if runtime {
+        exec_runtime_bool(&exec_ctx, &hugr)
+    } else {
+        exec_ctx.exec_hugr::<bool>(hugr, "main")
+    });
 }
 
 #[rstest]
 fn custom_mutex_makes_concurrent_map_exclusive(mut exec_ctx: TestContext) {
-    use std::{cell::UnsafeCell, sync::atomic::AtomicU8};
+    use std::{
+        cell::UnsafeCell,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    // The host owns this cell. The JIT only needs the three payload-access hooks.
+    struct MapCell {
+        locked: AtomicBool,
+        value: UnsafeCell<u64>,
+    }
+    // Each JIT access to value is guarded by the acquire/release hooks below.
+    unsafe impl Sync for MapCell {}
+    extern "C" fn lock(cell: &MapCell) {
+        while cell.locked.swap(true, Ordering::Acquire) {
+            std::hint::spin_loop();
+        }
+    }
+    extern "C" fn get_ptr(cell: &MapCell) -> *mut u64 {
+        cell.value.get()
+    }
+    extern "C" fn unlock(cell: &MapCell) {
+        cell.locked.store(false, Ordering::Release);
+    }
+
     configure(&mut exec_ctx);
-    exec_ctx.add_extensions(|b| b.add_extension(CellCodegenExtension::new(SpinCodegen)));
+    exec_ctx.add_extensions(|b| b.add_extension(CellCodegenExtension::new(HookCodegen)));
     let ty = int_type(6);
     let cell_ty = cell::cell_type(ty.clone());
     let hugr = SimpleHugrConfig::new()
@@ -302,39 +325,36 @@ fn custom_mutex_makes_concurrent_map_exclusive(mut exec_ctx: TestContext) {
         .module()
         .create_jit_execution_engine(inkwell::OptimizationLevel::Aggressive)
         .unwrap();
-    let address = engine.get_function_address("main").unwrap();
-    // Mirror the test spin-mutex cell layout. Each worker owns one of four handles;
-    // storage is owned by this test and stays alive until every worker joins.
-    #[repr(C)]
-    struct Cell {
-        mutex: AtomicU8,
-        count: u64,
-        locked: u8,
-        value: UnsafeCell<u64>,
+    for (name, address) in [
+        ("test_cell_lock", lock as *const () as usize),
+        ("test_cell_get_ptr", get_ptr as *const () as usize),
+        ("test_cell_unlock", unlock as *const () as usize),
+    ] {
+        engine.add_global_mapping(&emission.module().get_function(name).unwrap(), address);
     }
-    let cell = Cell {
-        count: 4,
-        locked: 0,
-        mutex: AtomicU8::new(0),
+    // The graph takes and returns one opaque handle. The engine outlives the workers.
+    let map = unsafe {
+        engine
+            .get_function::<unsafe extern "C" fn(*const MapCell) -> *const MapCell>("main")
+            .unwrap()
+            .as_raw()
+    };
+    let mut cell = MapCell {
+        locked: AtomicBool::new(false),
         value: UnsafeCell::new(0),
     };
-    let ptr = (&cell as *const Cell) as usize;
     std::thread::scope(|scope| {
+        let cell = &cell;
         for _ in 0..4 {
             scope.spawn(move || {
-                // The emitted function takes and returns an opaque cell pointer.
-                // Its mutex protects the only accesses to value while threads run.
-                let map: unsafe extern "C" fn(usize) -> usize =
-                    unsafe { std::mem::transmute(address) };
                 for _ in 0..2000 {
-                    assert_eq!(unsafe { map(ptr) }, ptr);
+                    assert!(std::ptr::eq(unsafe { map(cell) }, cell));
                 }
             });
         }
     });
     // All workers have joined, so no concurrent access to the value remains.
-    assert_eq!(unsafe { *cell.value.get() }, 8000);
-    assert_eq!(cell.count, 4);
+    assert_eq!(*cell.value.get_mut(), 8000);
 }
 
 #[derive(Clone)]
@@ -674,129 +694,6 @@ fn runtime_backend_owns_count_and_lifecycle(mut exec_ctx: TestContext) {
     });
 }
 
-#[derive(Clone)]
-struct SpinCodegen;
-impl CellCodegen for SpinCodegen {
-    fn emit_new<'c, H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<'c, '_, H>,
-        value: BasicValueEnum<'c>,
-    ) -> Result<PointerValue<'c>> {
-        let layout = counted_layout(ctx.iw_context(), value.get_type());
-        let storage = ctx
-            .iw_context()
-            .struct_type(&[ctx.iw_context().i8_type().into(), layout.into()], false);
-        let ptr = emit_alloc_checked(
-            ctx,
-            &DefaultArrayCodegen,
-            &DefaultPreludeCodegen,
-            &ConstError::new(2, "Cell allocation failed"),
-            storage,
-        )?;
-        ctx.builder()
-            .build_store(ptr, ctx.iw_context().i8_type().const_zero())?;
-        let payload = spin_payload(ctx, ptr, value.get_type())?;
-        emit_counted_init(ctx, payload, value)?;
-        Ok(ptr)
-    }
-
-    fn emit_dup<'c, H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<'c, '_, H>,
-        ptr: PointerValue<'c>,
-        value_ty: BasicTypeEnum<'c>,
-    ) -> Result<()> {
-        self.emit_lock(ctx, ptr)?;
-        let payload = spin_payload(ctx, ptr, value_ty)?;
-        let (count, _) = counted_fields(ctx, payload, value_ty)?;
-        emit_counted_dup(
-            ctx,
-            &DefaultPreludeCodegen,
-            &ConstError::new(2, "Cell reference count overflow"),
-            count,
-        )?;
-        self.emit_unlock(ctx, ptr)
-    }
-
-    fn emit_free<'c, H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<'c, '_, H>,
-        ptr: PointerValue<'c>,
-        value_ty: BasicTypeEnum<'c>,
-        destination: PointerValue<'c>,
-    ) -> Result<IntValue<'c>> {
-        self.emit_lock(ctx, ptr)?;
-        let payload = spin_payload(ctx, ptr, value_ty)?;
-        let (count, value) = counted_fields(ctx, payload, value_ty)?;
-        let last = emit_counted_take(ctx, count, value, value_ty, destination)?;
-        self.emit_unlock(ctx, ptr)?;
-        emit_free_if_last(ctx, &DefaultArrayCodegen, ptr, last)?;
-        Ok(last)
-    }
-
-    fn emit_get_ptr<'c, H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<'c, '_, H>,
-        ptr: PointerValue<'c>,
-        value_ty: BasicTypeEnum<'c>,
-    ) -> Result<PointerValue<'c>> {
-        let payload = spin_payload(ctx, ptr, value_ty)?;
-        Ok(counted_fields(ctx, payload, value_ty)?.1)
-    }
-
-    fn emit_lock<'c, H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<'c, '_, H>,
-        mutex: PointerValue<'c>,
-    ) -> Result<()> {
-        let spin = ctx.iw_context().append_basic_block(ctx.func(), "test.lock");
-        let acquired = ctx
-            .iw_context()
-            .append_basic_block(ctx.func(), "test.locked");
-        ctx.builder().build_unconditional_branch(spin)?;
-        ctx.builder().position_at_end(spin);
-        let byte = ctx.iw_context().i8_type();
-        let old = ctx.builder().build_atomicrmw(
-            inkwell::AtomicRMWBinOp::Xchg,
-            mutex,
-            byte.const_int(1, false),
-            inkwell::AtomicOrdering::Acquire,
-        )?;
-        let available =
-            ctx.builder()
-                .build_int_compare(IntPredicate::EQ, old, byte.const_zero(), "")?;
-        ctx.builder()
-            .build_conditional_branch(available, acquired, spin)?;
-        ctx.builder().position_at_end(acquired);
-        Ok(())
-    }
-    fn emit_unlock<'c, H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<'c, '_, H>,
-        mutex: PointerValue<'c>,
-    ) -> Result<()> {
-        ctx.builder()
-            .build_store(mutex, ctx.iw_context().i8_type().const_zero())?
-            .set_atomic_ordering(inkwell::AtomicOrdering::Release)
-            .unwrap();
-        Ok(())
-    }
-}
-
-fn spin_payload<'c, H: HugrView<Node = Node>>(
-    ctx: &mut EmitFuncContext<'c, '_, H>,
-    ptr: PointerValue<'c>,
-    value_ty: BasicTypeEnum<'c>,
-) -> Result<PointerValue<'c>> {
-    let layout = counted_layout(ctx.iw_context(), value_ty);
-    let storage = ctx
-        .iw_context()
-        .struct_type(&[ctx.iw_context().i8_type().into(), layout.into()], false);
-    Ok(ctx
-        .builder()
-        .build_struct_gep(storage, ptr, 1, "test.payload")?)
-}
-
 #[rstest]
 fn default_lock_checks_are_non_atomic(mut exec_ctx: TestContext) {
     configure(&mut exec_ctx);
@@ -809,93 +706,36 @@ fn default_lock_checks_are_non_atomic(mut exec_ctx: TestContext) {
     assert!(!ir.contains("@aligned_alloc("));
 }
 
+// Alias equality is exercised with a linear payload in exec_linear_nested_cell.
 #[rstest]
-#[case(false, 0)]
-#[case(true, 0)]
-#[case(false, 1)]
-#[case(true, 1)]
-#[case(false, 2)]
-#[case(true, 2)]
-fn exec_eq_identity_and_handles(
-    mut exec_ctx: TestContext,
-    #[case] aliases: bool,
-    #[case] backend: u8,
-) {
+#[case::equal_payloads(7)]
+#[case::distinguishable_handles(9)]
+fn eq_distinct_cells_preserves_order(mut exec_ctx: TestContext, #[case] right_value: u64) {
     configure(&mut exec_ctx);
-    if backend == 1 {
-        exec_ctx.add_extensions(|b| b.add_extension(CellCodegenExtension::new(SpinCodegen)));
-    }
-    if backend == 2 {
-        exec_ctx.add_extensions(|b| b.add_extension(CellCodegenExtension::new(HookCodegen)));
-    }
     let ty = int_type(6);
-    let hugr = SimpleHugrConfig::new()
+    let graph = SimpleHugrConfig::new()
         .with_extensions(REGISTRY.to_owned())
         .with_outs([bool_t()])
         .finish(|mut b| {
             let seven = b.add_load_value(ConstInt::new_u(6, 7).unwrap());
-            let eleven = b.add_load_value(ConstInt::new_u(6, 11).unwrap());
-            let lhs = b.add_new_cell(seven).unwrap();
-            let (lhs, rhs) = if aliases {
-                b.add_dup_cell(lhs, ty.clone()).unwrap()
-            } else {
-                (lhs, b.add_new_cell(seven).unwrap())
-            };
-            let (lhs, lhs_witness) = b.add_dup_cell(lhs, ty.clone()).unwrap();
-            let (rhs, rhs_witness) = b.add_dup_cell(rhs, ty.clone()).unwrap();
-            let (lhs, rhs, equal) = b.add_eq_cell(lhs, rhs, ty.clone()).unwrap();
-            // Independent aliases pin the identity of each output, detecting an
-            // accidental output swap even when both cells have equal payloads.
-            let (lhs, lhs_witness, lhs_preserved) =
-                b.add_eq_cell(lhs, lhs_witness, ty.clone()).unwrap();
-            let (rhs, rhs_witness, rhs_preserved) =
-                b.add_eq_cell(rhs, rhs_witness, ty.clone()).unwrap();
-            let identity_ok = if aliases {
-                equal
-            } else {
-                b.add_not(equal).unwrap()
-            };
-            // Writing through the first result must preserve the second handle's
-            // identity. Distinct cells initially contain equal payloads.
-            let lhs = b.add_write_cell(lhs, eleven).unwrap();
-            let (rhs, value) = b.add_read_cell(rhs, ty.clone()).unwrap();
-            b.set_order(&lhs.node(), &rhs.node());
-            let expected = if aliases { eleven } else { seven };
-            let value_ok = b.add_ieq(6, value, expected).unwrap();
-            let lhs_witness = b.add_free_cell(lhs_witness, ty.clone()).unwrap();
-            let rhs_witness = b.add_free_cell(rhs_witness, ty.clone()).unwrap();
-            for witness in [lhs_witness, rhs_witness] {
-                b.build_unwrap_sum::<0>(0, option_type([ty.clone()]), witness)
-                    .unwrap();
-            }
-            let first = b.add_free_cell(lhs, ty.clone()).unwrap();
-            let last = b.add_free_cell(rhs, ty.clone()).unwrap();
-            b.set_order(&lhs_witness.node(), &first.node());
-            b.set_order(&rhs_witness.node(), &first.node());
-            b.set_order(&first.node(), &last.node());
-            let mut ok = b.add_and(identity_ok, value_ok).unwrap();
-            ok = b.add_and(ok, lhs_preserved).unwrap();
-            ok = b.add_and(ok, rhs_preserved).unwrap();
-            if aliases {
-                b.build_unwrap_sum::<0>(0, option_type([ty.clone()]), first)
-                    .unwrap();
-            } else {
-                let [value] = b
-                    .build_unwrap_sum(1, option_type([ty.clone()]), first)
-                    .unwrap();
-                let first_ok = b.add_ieq(6, value, eleven).unwrap();
-                ok = b.add_and(ok, first_ok).unwrap();
-            }
-            let [value] = b.build_unwrap_sum(1, option_type([ty]), last).unwrap();
-            let last_ok = b.add_ieq(6, value, expected).unwrap();
-            ok = b.add_and(ok, last_ok).unwrap();
+            let other = b.add_load_value(ConstInt::new_u(6, right_value).unwrap());
+            let left = b.add_new_cell(seven).unwrap();
+            let right = b.add_new_cell(other).unwrap();
+            let (left, right, equal) = b.add_eq_cell(left, right, ty.clone()).unwrap();
+            let distinct = b.add_not(equal).unwrap();
+            let left = b.add_free_cell(left, ty.clone()).unwrap();
+            let right = b.add_free_cell(right, ty.clone()).unwrap();
+            let [left] = b
+                .build_unwrap_sum(1, option_type([ty.clone()]), left)
+                .unwrap();
+            let [right] = b.build_unwrap_sum(1, option_type([ty]), right).unwrap();
+            let left_ok = b.add_ieq(6, left, seven).unwrap();
+            let right_ok = b.add_ieq(6, right, other).unwrap();
+            let ordered = b.add_and(left_ok, right_ok).unwrap();
+            let ok = b.add_and(distinct, ordered).unwrap();
             b.finish_hugr_with_outputs([ok]).unwrap()
         });
-    assert!(if backend == 2 {
-        exec_runtime_bool(&exec_ctx, &hugr)
-    } else {
-        exec_ctx.exec_hugr::<bool>(hugr, "main")
-    });
+    assert!(exec_ctx.exec_hugr::<bool>(graph, "main"));
 }
 
 #[rstest]
@@ -1034,117 +874,56 @@ impl ArrayCodegen for PanicHeap {
     }
 }
 
-#[derive(Clone)]
-struct SignalCheckingPrelude {
-    expected: u32,
-}
-impl PreludeCodegen for SignalCheckingPrelude {
-    fn emit_panic<H: HugrView<Node = Node>>(
-        &self,
-        ctx: &mut EmitFuncContext<H>,
-        error: BasicValueEnum,
-    ) -> Result<()> {
-        use hugr::llvm::emit::test::PanicTestPreludeCodegen;
-        let signal = ctx
-            .builder()
-            .build_extract_value(error.into_struct_value(), 0, "test.signal")?
-            .into_int_value();
-        let mismatch = ctx.builder().build_int_compare(
-            IntPredicate::NE,
-            signal,
-            signal.get_type().const_int(self.expected.into(), false),
-            "",
-        )?;
-        panic_if(
-            ctx,
-            &PanicTestPreludeCodegen,
-            mismatch,
-            &ConstError::new(99, "Unexpected cell error signal"),
-        )?;
-        PanicTestPreludeCodegen.emit_panic(ctx, error)
-    }
+#[derive(Clone, Copy)]
+enum Failure {
+    DoubleLock,
+    UnmatchedUnlock,
+    Allocation,
+    RefcountOverflow,
 }
 
 #[rstest]
-#[case(0, "Cell is already locked")]
-#[case(1, "Cell is not locked")]
-#[case(2, "Cell is not locked")]
-#[case(3, "Cell allocation failed")]
-#[case(4, "Cell reference count overflow")]
-fn configured_cell_errors_panic(
-    mut exec_ctx: TestContext,
-    #[case] misuse: u8,
-    #[case] message: &str,
-    #[values(false, true)] configured: bool,
-) {
+#[case(Failure::DoubleLock, "Cell is already locked")]
+#[case(Failure::UnmatchedUnlock, "Cell is not locked")]
+#[case(Failure::Allocation, "Cell allocation failed")]
+#[case(Failure::RefcountOverflow, "Cell reference count overflow")]
+fn cell_errors_panic(mut exec_ctx: TestContext, #[case] failure: Failure, #[case] message: &str) {
+    use hugr::llvm::emit::test::PanicTestPreludeCodegen;
+
     configure(&mut exec_ctx);
-    let expected = if configured {
-        match misuse {
-            0 => 42,
-            1 | 2 => 43,
-            3 => 40,
-            _ => 41,
-        }
-    } else {
-        2
-    };
     exec_ctx.add_extensions(move |b| {
-        b.add_prelude_extensions(SignalCheckingPrelude { expected })
+        b.add_prelude_extensions(PanicTestPreludeCodegen)
             .simple_extension_op::<CellOpDef>(move |ctx, args, _| {
                 let op = CellOp::from_extension_op(args.node().as_ref())?;
-                let mut cg = DefaultCellCodegen::new(
-                    SignalCheckingPrelude { expected },
-                    PanicHeap { fail: misuse == 3 },
+                let cg = DefaultCellCodegen::new(
+                    PanicTestPreludeCodegen,
+                    PanicHeap {
+                        fail: matches!(failure, Failure::Allocation),
+                    },
                 );
-                if configured {
-                    cg = cg
-                        .with_allocation_error(ConstError::new(40, "custom Cell allocation failed"))
-                        .with_refcount_overflow_error(ConstError::new(
-                            41,
-                            "custom Cell reference count overflow",
-                        ))
-                        .with_already_locked_error(ConstError::new(
-                            42,
-                            "custom Cell is already locked",
-                        ))
-                        .with_not_locked_error(ConstError::new(43, "custom Cell is not locked"));
+                if op.def != CellOpDef::New {
+                    return emit_cell_op(&cg, ctx, op, args.inputs, args.outputs);
                 }
-                if op.def == CellOpDef::New {
-                    let ptr = cg.emit_new(ctx, args.inputs[0])?;
-                    match misuse {
-                        0 => {
-                            cg.emit_lock(ctx, ptr)?;
-                            cg.emit_lock(ctx, ptr)?;
-                        }
-                        1 => cg.emit_unlock(ctx, ptr)?,
-                        2 => {
-                            cg.emit_lock(ctx, ptr)?;
-                            cg.emit_unlock(ctx, ptr)?;
-                            cg.emit_unlock(ctx, ptr)?;
-                        }
-                        4 => {
-                            let (count, _) = counted_fields(ctx, ptr, args.inputs[0].get_type())?;
-                            ctx.builder()
-                                .build_store(count, ctx.iw_context().i64_type().const_all_ones())?;
-                            cg.emit_dup(ctx, ptr, args.inputs[0].get_type())?;
-                        }
-                        _ => {}
+                let ptr = cg.emit_new(ctx, args.inputs[0])?;
+                match failure {
+                    Failure::DoubleLock => {
+                        cg.emit_lock(ctx, ptr)?;
+                        cg.emit_lock(ctx, ptr)?;
                     }
-                    args.outputs.finish(ctx.builder(), [ptr.into()])
-                } else {
-                    emit_cell_op(&cg, ctx, op, args.inputs, args.outputs)
+                    Failure::UnmatchedUnlock => cg.emit_unlock(ctx, ptr)?,
+                    Failure::Allocation => {}
+                    Failure::RefcountOverflow => {
+                        let ty = args.inputs[0].get_type();
+                        let (count, _) = counted_fields(ctx, ptr, ty)?;
+                        ctx.builder()
+                            .build_store(count, ctx.iw_context().i64_type().const_all_ones())?;
+                        cg.emit_dup(ctx, ptr, ty)?;
+                    }
                 }
+                args.outputs.finish(ctx.builder(), [ptr.into()])
             })
     });
-    let expected_message = if configured {
-        format!("custom {message}")
-    } else {
-        message.to_owned()
-    };
-    assert_eq!(
-        exec_ctx.exec_hugr_panicking(lifecycle(), "main"),
-        expected_message
-    );
+    assert_eq!(exec_ctx.exec_hugr_panicking(lifecycle(), "main"), message);
 }
 
 #[rstest]

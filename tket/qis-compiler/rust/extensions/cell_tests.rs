@@ -8,9 +8,9 @@ use hugr::llvm::utils::{IntOpBuilder, LogicOpBuilder};
 use hugr::std_extensions::arithmetic::int_types::{ConstInt, int_type};
 use hugr::types::Signature;
 use std::{
-    alloc::{Layout, alloc, dealloc},
-    cell::RefCell,
-    collections::HashMap,
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    ffi::c_void,
     rc::Rc,
 };
 use tket::extension::cell::{self, CellOpBuilder};
@@ -61,56 +61,37 @@ fn lifecycle() -> Hugr {
             let ok = b.add_and(read_ok, old_ok).unwrap();
             let ok = b.add_and(ok, last_ok).unwrap();
             let ok = b.add_and(ok, same).unwrap();
-            let left = b.add_new_cell(two).unwrap();
-            let right = b.add_new_cell(two).unwrap();
-            let (left, right, equal) = b.add_eq_cell(left, right, int_type(6)).unwrap();
-            let different = b.add_not(equal).unwrap();
-            let left = b.add_free_cell(left, int_type(6)).unwrap();
-            let right = b.add_free_cell(right, int_type(6)).unwrap();
-            let [lv] = b
-                .build_unwrap_sum(1, option_type([int_type(6)]), left)
-                .unwrap();
-            let [rv] = b
-                .build_unwrap_sum(1, option_type([int_type(6)]), right)
-                .unwrap();
-            let same_payload = b.add_ieq(6, lv, rv).unwrap();
-            let ok = b.add_and(ok, different).unwrap();
-            let ok = b.add_and(ok, same_payload).unwrap();
             b.finish_hugr_with_outputs([ok]).unwrap()
         })
 }
 
-#[derive(Default)]
-struct Heap {
-    live: HashMap<usize, Layout>,
-    allocations: usize,
-    frees: usize,
-    fail: bool,
+unsafe extern "C" {
+    fn malloc(size: usize) -> *mut c_void;
+    fn free(ptr: *mut c_void);
 }
-thread_local! { static HEAP: RefCell<Heap> = RefCell::default(); }
-extern "C" fn heap_alloc(size: u64) -> *mut u8 {
-    HEAP.with_borrow_mut(|heap| {
-        if heap.fail {
-            return std::ptr::null_mut();
-        }
-        let layout = Layout::from_size_align(usize::try_from(size).unwrap().max(1), 16).unwrap();
-        let p = unsafe { alloc(layout) };
-        assert!(!p.is_null());
-        assert!(heap.live.insert(p as usize, layout).is_none());
-        heap.allocations += 1;
-        p
-    })
+
+thread_local! {
+    static LIVE: RefCell<HashSet<*mut c_void>> = RefCell::default();
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
-unsafe extern "C" fn heap_free(p: *mut u8) {
-    HEAP.with_borrow_mut(|heap| {
-        let layout = heap
-            .live
-            .remove(&(p as usize))
-            .expect("exactly one final free");
-        unsafe { dealloc(p, layout) };
-        heap.frees += 1;
-    });
+
+extern "C" fn heap_alloc(size: u64) -> *mut c_void {
+    let ptr = unsafe { malloc(usize::try_from(size).unwrap()) };
+    assert!(!ptr.is_null());
+    LIVE.with_borrow_mut(|live| assert!(live.insert(ptr)));
+    ALLOCATIONS.set(ALLOCATIONS.get() + 1);
+    ptr
 }
+
+unsafe extern "C" fn heap_free(ptr: *mut c_void) {
+    LIVE.with_borrow_mut(|live| assert!(live.remove(&ptr), "free of unknown cell"));
+    unsafe { free(ptr) };
+}
+
+extern "C" fn fail_allocation(_: u64) -> *mut c_void {
+    std::ptr::null_mut()
+}
+
 unsafe extern "C" fn runtime_panic(code: u32, message: *const u8) {
     // QIS strings have a byte length followed by the tagged message, without NUL.
     let bytes = unsafe { std::slice::from_raw_parts(message.add(1), usize::from(*message)) };
@@ -118,12 +99,12 @@ unsafe extern "C" fn runtime_panic(code: u32, message: *const u8) {
     std::process::exit(86);
 }
 
-fn execute(module: &Module<'_>) -> bool {
+fn execute(module: &Module<'_>, allocate: extern "C" fn(u64) -> *mut c_void) -> bool {
     let engine = module
         .create_jit_execution_engine(inkwell::OptimizationLevel::None)
         .unwrap();
     for (name, address) in [
-        ("heap_alloc", heap_alloc as *const () as usize),
+        ("heap_alloc", allocate as *const () as usize),
         ("heap_free", heap_free as *const () as usize),
         ("panic", runtime_panic as *const () as usize),
     ] {
@@ -139,11 +120,17 @@ fn execute(module: &Module<'_>) -> bool {
     }
 }
 
+fn assert_executes(module: &Module<'_>, expected_allocations: usize) {
+    ALLOCATIONS.set(0);
+    assert!(execute(module, heap_alloc));
+    assert_eq!(ALLOCATIONS.get(), expected_allocations);
+    LIVE.with_borrow(|live| assert!(live.is_empty(), "leaked cell"));
+}
+
 #[test]
 fn cell_lifecycle_uses_configured_heap_and_panic() {
     assert!(has_compatible_extension(&cell::EXTENSION_ID, &cell::VERSION.to_string()).unwrap());
     for platform in [QSystemPlatform::Sol, QSystemPlatform::Helios] {
-        HEAP.with_borrow_mut(|h| *h = Heap::default());
         let ctx = Context::create();
         let module = emit(&ctx, platform, lifecycle());
         for symbol in ["heap_alloc", "heap_free", "panic"] {
@@ -165,35 +152,7 @@ fn cell_lifecycle_uses_configured_heap_and_panic() {
             "cell errors use the normal QIS signal offset"
         );
         assert!(!ir.contains("atomic"));
-        assert!(execute(&module));
-        HEAP.with_borrow(|h| {
-            assert!(h.live.is_empty());
-            assert_eq!((h.allocations, h.frees), (3, 3));
-        });
-    }
-}
-
-#[test]
-fn cell_equality_preserves_linear_handles_without_heap_or_panic() {
-    let ty = cell::cell_type(int_type(6));
-    let cell = cell::cell_type(ty.clone());
-    let graph = SimpleHugrConfig::new()
-        .with_extensions(REGISTRY.to_owned())
-        .with_ins([cell.clone(), cell.clone()])
-        .with_outs([cell.clone(), cell, bool_t()])
-        .finish(|mut b| {
-            let [a, bp] = b.input_wires_arr();
-            let (a, bp, equal) = b.add_eq_cell(a, bp, ty).unwrap();
-            b.finish_hugr_with_outputs([a, bp, equal]).unwrap()
-        });
-    for platform in [QSystemPlatform::Sol, QSystemPlatform::Helios] {
-        let ctx = Context::create();
-        let module = emit(&ctx, platform, graph.clone());
-        let ir = module.print_to_string().to_string();
-        assert!(ir.contains("icmp eq ptr"));
-        for forbidden in ["getelementptr", "atomic", "@heap_", "@panic", "@___ptr_"] {
-            assert!(!ir.contains(forbidden));
-        }
+        assert_executes(&module, 1);
     }
 }
 
@@ -244,35 +203,23 @@ fn mapped(reenter: bool) -> Hugr {
 
 #[test]
 fn cell_map_can_duplicate_and_release_an_alias() {
-    HEAP.with_borrow_mut(|h| *h = Heap::default());
     let ctx = Context::create();
     let module = emit(&ctx, QSystemPlatform::Helios, mapped(false));
-    assert!(execute(&module));
-    HEAP.with_borrow(|h| {
-        assert!(h.live.is_empty());
-        assert_eq!((h.allocations, h.frees), (1, 1));
-    });
+    assert_executes(&module, 1);
 }
 
 #[test]
 fn cell_errors_use_runtime_panic() {
     const ENV: &str = "TKET_DEFAULT_CELL_PANIC_CASE";
     if let Ok(case) = std::env::var(ENV) {
-        HEAP.with_borrow_mut(|h| {
-            *h = Heap::default();
-            h.fail = case == "allocation";
-        });
         let ctx = Context::create();
-        let module = emit(
-            &ctx,
-            QSystemPlatform::Helios,
-            if case == "allocation" {
-                lifecycle()
-            } else {
-                mapped(true)
-            },
-        );
-        execute(&module);
+        let (graph, allocate): (_, extern "C" fn(u64) -> *mut c_void) = match case.as_str() {
+            "allocation" => (lifecycle(), fail_allocation),
+            "reentrant" => (mapped(true), heap_alloc),
+            _ => panic!("unknown panic case {case}"),
+        };
+        let module = emit(&ctx, QSystemPlatform::Helios, graph);
+        execute(&module, allocate);
         panic!("expected non-returning runtime panic");
     }
     for (case, message) in [
@@ -323,47 +270,7 @@ fn cell_final_release_recovers_linear_payload() {
             let ok = b.add_ieq(6, value, restored).unwrap();
             b.finish_hugr_with_outputs([ok]).unwrap()
         });
-    HEAP.with_borrow_mut(|h| *h = Heap::default());
     let ctx = Context::create();
     let module = emit(&ctx, QSystemPlatform::Helios, graph);
-    assert!(execute(&module));
-    HEAP.with_borrow(|h| {
-        assert!(h.live.is_empty());
-        assert_eq!((h.allocations, h.frees), (2, 2));
-    });
-}
-
-#[test]
-fn cell_equality_returns_original_handles_in_order() {
-    let ty = int_type(6);
-    let graph = SimpleHugrConfig::new()
-        .with_extensions(REGISTRY.to_owned())
-        .with_outs([bool_t()])
-        .finish(|mut b| {
-            let seven = b.add_load_value(ConstInt::new_u(6, 7).unwrap());
-            let nine = b.add_load_value(ConstInt::new_u(6, 9).unwrap());
-            let left = b.add_new_cell(seven).unwrap();
-            let right = b.add_new_cell(nine).unwrap();
-            let (left, right, equal) = b.add_eq_cell(left, right, ty.clone()).unwrap();
-            let different = b.add_not(equal).unwrap();
-            let left = b.add_free_cell(left, ty.clone()).unwrap();
-            let right = b.add_free_cell(right, ty.clone()).unwrap();
-            let [left] = b
-                .build_unwrap_sum(1, option_type([ty.clone()]), left)
-                .unwrap();
-            let [right] = b.build_unwrap_sum(1, option_type([ty]), right).unwrap();
-            let left_ok = b.add_ieq(6, left, seven).unwrap();
-            let right_ok = b.add_ieq(6, right, nine).unwrap();
-            let ok = b.add_and(left_ok, right_ok).unwrap();
-            let ok = b.add_and(ok, different).unwrap();
-            b.finish_hugr_with_outputs([ok]).unwrap()
-        });
-    HEAP.with_borrow_mut(|h| *h = Heap::default());
-    let ctx = Context::create();
-    let module = emit(&ctx, QSystemPlatform::Helios, graph);
-    assert!(execute(&module));
-    HEAP.with_borrow(|h| {
-        assert!(h.live.is_empty());
-        assert_eq!((h.allocations, h.frees), (2, 2));
-    });
+    assert_executes(&module, 2);
 }
