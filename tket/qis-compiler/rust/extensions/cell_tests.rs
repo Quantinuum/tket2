@@ -71,6 +71,47 @@ fn prepare_measurement_cell_read_and_write(
     }
 }
 
+#[rstest::rstest]
+fn prepare_generic_measurement_cell_read_and_write(
+    #[values(QSystemPlatform::Sol, QSystemPlatform::Helios)] platform: QSystemPlatform,
+) {
+    use hugr::HugrView;
+    use hugr::types::{PolyFuncType, TypeBound};
+    let pair = |ty| Type::new_tuple([measurement_type(), ty]);
+    let sig = |ty: Type| {
+        Signature::new(
+            [cell::cell_type(ty.clone()), ty.clone()],
+            [cell::cell_type(ty.clone()), ty],
+        )
+    };
+    let payload = pair(bool_t());
+    let mut graph = SimpleHugrConfig::new()
+        .with_ins([cell::cell_type(payload.clone()), payload.clone()])
+        .with_outs([cell::cell_type(payload.clone()), payload])
+        .finish(|mut b| {
+            let tv = Type::new_var_use(0, TypeBound::Copyable);
+            let generic = pair(tv);
+            let mut module = b.module_root_builder();
+            let mut function = module
+                .define_function(
+                    "read_and_write",
+                    PolyFuncType::new([TypeBound::Copyable.into()], sig(generic.clone())),
+                )
+                .unwrap();
+            let [arg, replacement] = function.input_wires_arr();
+            let (cell, copied) = function.add_read_cell(arg, generic).unwrap();
+            let cell = function.add_write_cell(cell, replacement).unwrap();
+            let func = function.finish_with_outputs([cell, copied]).unwrap();
+            let result = b
+                .call(func.handle(), &[bool_t().into()], b.input_wires())
+                .unwrap();
+            b.finish_hugr_with_outputs(result.outputs()).unwrap()
+        });
+    graph.validate().unwrap();
+    crate::process_hugr(platform, &mut graph).unwrap();
+    graph.validate().unwrap();
+}
+
 fn lifecycle() -> Hugr {
     let ty = int_type(6);
     SimpleHugrConfig::new()

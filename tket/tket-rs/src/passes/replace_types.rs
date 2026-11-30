@@ -25,6 +25,7 @@ use hugr_core::ops::{
     AliasDefn, CFG, Call, CallIndirect, Case, Conditional, Const, DFG, DataflowBlock, ExitBlock,
     ExtensionOp, Input, LoadConstant, LoadFunction, OpTrait, OpType, Output, Tag, TailLoop, Value,
 };
+use hugr_core::types::type_param::TypeParam;
 use hugr_core::types::{
     ConstTypeError, CustomType, Signature, Transformable, Type, TypeArg, TypeRow, TypeTransformer,
 };
@@ -81,6 +82,13 @@ impl NodeTemplate {
     /// Creates a [Self::LinkedHugr] from the given Hugr with the default linking policy.
     pub fn linked_hugr(h: impl Into<Hugr>) -> Self {
         NodeTemplate::LinkedHugr(Box::new(h.into()), NameLinkingPolicy::default())
+    }
+
+    fn linking_policy(&self) -> NameLinkingPolicy {
+        match self {
+            Self::LinkedHugr(_, policy) => policy.clone(),
+            _ => NameLinkingPolicy::default(),
+        }
     }
 
     /// Creates a [`NodeTemplate::LinkedHugr`] creating a call node to the given
@@ -353,6 +361,7 @@ pub struct ReplaceTypes {
                 dyn Fn(
                     &[TypeArg],
                     &ReplaceTypes,
+                    &[TypeParam],
                 ) -> Result<Option<NodeTemplate>, ReplaceTypesError>,
             >,
             ReplacementOptions,
@@ -368,6 +377,28 @@ pub struct ReplaceTypes {
     >,
     scope: Either<PassScope, Vec<Node>>,
     meta_policy: MetadataPropagationPolicy,
+}
+
+/// Parameters in scope at a dataflow operation, including inside nested containers.
+fn enclosing_params(hugr: &impl HugrView<Node = Node>, node: Node) -> &[TypeParam] {
+    std::iter::successors(hugr.get_parent(node), |n| hugr.get_parent(*n))
+        .find_map(|n| hugr.get_optype(n).as_func_defn())
+        .map_or(&[], |f| f.signature().params())
+}
+
+/// Standalone DFG and conditional builders put their entrypoint inside a function.
+/// Give that function the same type parameters as the eventual insertion site.
+fn bind_template_params(builder: &mut impl Container, params: &[TypeParam]) {
+    if params.is_empty() {
+        return;
+    }
+    let h = builder.hugr_mut();
+    let parent = h.get_parent(h.entrypoint()).unwrap();
+    let OpType::FuncDefn(func) = h.optype_mut(parent) else {
+        unreachable!("dataflow templates are wrapped in a function");
+    };
+    *func.signature_mut() =
+        hugr_core::types::PolyFuncType::new(params.to_vec(), func.signature().body().clone());
 }
 
 impl Default for ReplaceTypes {
@@ -433,12 +464,7 @@ impl ReplaceTypes {
         };
         res.replace_consts_parametrized(array_type_def(), handlers::array_const);
         res.replace_consts_parametrized(list_type_def(), list_const);
-        // The callback uses the final payload type, including its copy recipe.
-        res.set_replace_parametrized_op_with_options(
-            crate::extension::cell::EXTENSION.get_op("Read").unwrap(),
-            handlers::linear_cell_read,
-            ReplacementOptions::default(),
-        );
+        handlers::register_cell_read(&mut res);
         res
     }
 
@@ -670,7 +696,7 @@ impl ReplaceTypes {
     ) {
         self.set_replace_parametrized_op_with_options(
             src,
-            dest_fn,
+            move |args, pass, _params| dest_fn(args, pass),
             ReplacementOptions::recursive(),
         );
     }
@@ -678,7 +704,11 @@ impl ReplaceTypes {
     fn set_replace_parametrized_op_with_options(
         &mut self,
         src: &OpDef,
-        dest_fn: impl Fn(&[TypeArg], &ReplaceTypes) -> Result<Option<NodeTemplate>, ReplaceTypesError>
+        dest_fn: impl Fn(
+            &[TypeArg],
+            &ReplaceTypes,
+            &[TypeParam],
+        ) -> Result<Option<NodeTemplate>, ReplaceTypesError>
         + 'static,
         options: ReplacementOptions,
     ) {
@@ -826,7 +856,7 @@ impl ReplaceTypes {
 
             OpType::Const(Const { value, .. }) => self.change_value(value),
             OpType::ExtensionOp(ext_op) => Ok({
-                let def = ext_op.def_arc();
+                let def = ext_op.def_arc().clone();
                 let mut changed = false;
                 let key = OpHashWrapper::new(ext_op, self.match_op_versions);
                 let replacement = match self.op_map.get(&key) {
@@ -834,15 +864,14 @@ impl ReplaceTypes {
                     None => {
                         let mut args = ext_op.args().to_vec();
                         changed = args.transform(self)?;
-                        let key = ParametricOp::new(def, self.match_op_versions);
+                        let key = ParametricOp::new(&def, self.match_op_versions);
                         let r2 = match self.param_ops.get(&key) {
                             None => None,
-                            Some((rep_fn, opts)) => {
-                                rep_fn(&args, self)?.map(|nt| (nt, opts.clone()))
-                            }
+                            Some((rep_fn, opts)) => rep_fn(&args, self, enclosing_params(hugr, n))?
+                                .map(|nt| (nt, opts.clone())),
                         };
                         if r2.is_none() && changed {
-                            *ext_op = ExtensionOp::new(def.clone(), args)?;
+                            *hugr.optype_mut(n) = ExtensionOp::new(def, args)?.into();
                         }
                         r2
                     }
@@ -910,7 +939,10 @@ impl ReplaceTypes {
                     if targets.len() != 1 {
                         hugr.disconnect(n, outp);
                         let src = Wire::new(n, outp);
-                        self.linearize.insert_copy_discard(hugr, src, &targets)?;
+                        let params = enclosing_params(hugr, n).to_vec();
+                        self.linearize
+                            .with_params(&params)
+                            .insert_copy_discard(hugr, src, &targets)?;
                     }
                 }
             }
@@ -1017,6 +1049,7 @@ pub(super) mod test {
     };
     use hugr_core::extension::simple_op::{MakeOpDef, MakeRegisteredOp};
     use hugr_core::extension::{TypeDefBound, Version, simple_op::MakeExtensionOp};
+    use hugr_core::hugr::linking::{NameLinkingPolicy, OnMultiDefn};
     use hugr_core::hugr::{IdentList, ValidationError, hugrmut::HugrMut};
     use hugr_core::ops::constant::{CustomConst, OpaqueValue};
     use hugr_core::ops::{ExtensionOp, OpTrait, OpType, Tag, Value, handle::NodeHandle};
@@ -1076,6 +1109,120 @@ pub(super) mod test {
         let mut ty = usize_t();
         assert!(ty.transform(&pass).unwrap());
         assert_eq!(ty, list_type(bool_t()));
+    }
+
+    #[test]
+    fn cell_read_preserves_linked_copy_function() {
+        use crate::extension::cell::{CellOpBuilder, cell_type};
+        fn external(name: &str, payload: Type, outputs: Vec<Type>) -> NodeTemplate {
+            let mut mb = ModuleBuilder::new();
+            let func = mb
+                .declare(name, inout_sig([payload], outputs).into())
+                .unwrap();
+            let mut graph = mb.finish_hugr().unwrap();
+            graph.set_entrypoint(func.node());
+            NodeTemplate::call_to_function(graph, &[]).unwrap()
+        }
+        let mut b = DFGBuilder::new(inout_sig(
+            [cell_type(usize_t())],
+            [cell_type(usize_t()), usize_t()],
+        ))
+        .unwrap();
+        let [handle] = b.input_wires_arr();
+        let (handle, value) = b.add_read_cell(handle, usize_t()).unwrap();
+        let mut graph = b.finish_hugr_with_outputs([handle, value]).unwrap();
+        let mut pass = ReplaceTypes::default();
+        super::handlers::register_cell_ownership(&mut pass);
+        let payload = cell_type(bool_t());
+        pass.set_replace_type(usize_t().as_extension().unwrap().clone(), payload.clone());
+        pass.linearizer_mut()
+            .register_simple(
+                payload.as_extension().unwrap().clone(),
+                external(
+                    "retain_owner",
+                    payload.clone(),
+                    vec![payload.clone(), payload.clone()],
+                ),
+                external("release_owner", payload, vec![]),
+            )
+            .unwrap();
+        pass.run(&mut graph).unwrap();
+        graph.validate().unwrap();
+    }
+
+    #[rstest]
+    #[case(NameLinkingPolicy::default(), false)]
+    #[case(NameLinkingPolicy::default().on_multiple_defn(OnMultiDefn::UseSource), true)]
+    fn cell_write_respects_discard_link_policy(
+        #[case] policy: NameLinkingPolicy,
+        #[case] use_source: bool,
+    ) {
+        use crate::extension::cell::{CellOpBuilder, CellOpDef, cell_type};
+        let payload = cell_type(bool_t());
+        let cleanup_sig = inout_sig([payload.clone()], []);
+        let mut callee =
+            FunctionBuilder::new_vis("cleanup", cleanup_sig.clone(), Visibility::Public).unwrap();
+        let [arg] = callee.input_wires_arr();
+        let (first, second) = callee.add_dup_cell(arg, bool_t()).unwrap();
+        callee.add_free_cell(first, bool_t()).unwrap();
+        callee.add_free_cell(second, bool_t()).unwrap();
+        let replacement =
+            NodeTemplate::call_to_function(callee.finish_hugr_with_outputs([]).unwrap(), &[])
+                .unwrap();
+        let NodeTemplate::LinkedHugr(graph, _) = replacement else {
+            unreachable!()
+        };
+        let discard = NodeTemplate::LinkedHugr(graph, policy);
+
+        let mut b = DFGBuilder::new(inout_sig(
+            [cell_type(usize_t()), usize_t()],
+            [cell_type(usize_t())],
+        ))
+        .unwrap();
+        let mut m = b.module_root_builder();
+        let mut clash = m
+            .define_function_vis("cleanup", cleanup_sig, Visibility::Public)
+            .unwrap();
+        let [arg] = clash.input_wires_arr();
+        clash.add_free_cell(arg, bool_t()).unwrap();
+        clash.finish_with_outputs([]).unwrap();
+        let [handle, value] = b.input_wires_arr();
+        let handle = b.add_write_cell(handle, value).unwrap();
+        let mut graph = b.finish_hugr_with_outputs([handle]).unwrap();
+        graph.validate().unwrap();
+        let mut pass = ReplaceTypes::default();
+        super::handlers::register_cell_ownership(&mut pass);
+        pass.set_replace_type(usize_t().as_extension().unwrap().clone(), payload.clone());
+        pass.linearizer_mut()
+            .register_simple(
+                payload.as_extension().unwrap().clone(),
+                NodeTemplate::SingleOp(CellOpDef::Dup.with_type(bool_t()).into()),
+                discard,
+            )
+            .unwrap();
+        let result = pass.run(&mut graph);
+        if use_source {
+            result.unwrap();
+            graph.validate().unwrap();
+            let call = graph
+                .nodes()
+                .find(|&n| graph.get_optype(n).is_call())
+                .unwrap();
+            let cleanup = graph.static_source(call).unwrap();
+            assert!(graph.descendants(cleanup).any(|n| {
+                graph
+                    .get_optype(n)
+                    .as_extension_op()
+                    .is_some_and(|op| op.qualified_id() == "tket.cell.Dup")
+            }));
+        } else {
+            let Err(super::ReplaceTypesError::AddTemplateError(_, error)) = result else {
+                panic!("expected a linking error for the conflicting discard function");
+            };
+            assert!(matches!(*error, BuildError::HugrLinkingError(
+                hugr_core::hugr::linking::NameLinkingError::MultipleDefn(ref name, ..)
+            ) if name == "cleanup"));
+        }
     }
 
     #[test]
@@ -1262,7 +1409,7 @@ pub(super) mod test {
         let (cell, value) = builder.add_read_cell(cell, usize_t()).unwrap();
         let mut graph = builder.finish_hugr_with_outputs([cell, value]).unwrap();
 
-        let mut pass = ReplaceTypes::default();
+        let mut pass = ReplaceTypes::new_empty();
         super::handlers::register_cell_ownership(&mut pass);
         // The new handle still contains the source type. Rewriting the callback
         // a second time would introduce an extra layer of Cell.
@@ -1312,7 +1459,10 @@ pub(super) mod test {
         super::handlers::register_cell_ownership(&mut pass);
         pass.set_replace_type(
             usize_t().as_extension().unwrap().clone(),
-            array_type(2, cell_type(bool_t())),
+            Type::new_tuple([
+                array_type(2, cell_type(bool_t())),
+                borrow_array_type(2, cell_type(bool_t())),
+            ]),
         );
         pass.run(&mut graph).unwrap();
         graph.validate().unwrap();
