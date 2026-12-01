@@ -363,10 +363,8 @@ impl Linearizer for CallbackHandler<'_> {
             }
             Term::ExtensionType(cty) => {
                 if let Some((copy, discard)) = self.linearizer.copy_discard.get(cty) {
-                    match num_outports {
-                        0 => return Ok(discard.clone()),
-                        2 => return Ok(copy.clone()),
-                        _ => {}
+                    if num_outports == 0 {
+                        return Ok(discard.clone());
                     }
                     let mut dfb =
                         DFGBuilder::new(inout_sig([typ.clone()], vec![typ.clone(); num_outports]))
