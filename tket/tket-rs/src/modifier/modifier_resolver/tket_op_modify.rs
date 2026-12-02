@@ -46,13 +46,14 @@ impl<N: HugrNode> ModifierResolver<N> {
         tket_op: TketOp,
         new_fn: &mut impl Dataflow,
         ancilla: &mut Vec<Wire<Node>>,
+        metadata: &NodeMetadataMap,
     ) -> Result<PortVector, ModifierResolverErrors<N>> {
         let control = self.control_num();
         let dagger = self.modifiers.dagger;
 
         // No modification is needed.
         if control == 0 && !dagger {
-            let new = new_fn.add_child_node(tket_op);
+            let new = add_node_with_metadata(new_fn, tket_op, metadata);
             let incoming = 0..new_fn.hugr().num_inputs(new);
             let outgoing = 0..new_fn.hugr().num_outputs(new);
             return Ok(PortVector::from_single_node(new, incoming, outgoing));
@@ -77,7 +78,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                     _ => unreachable!(),
                 };
 
-                let new = self.add_node_control(new_fn, gate);
+                let new = self.add_node_control(new_fn, gate, metadata);
                 let incoming = control..new_fn.hugr().num_inputs(new);
                 let outgoing = control..new_fn.hugr().num_outputs(new);
                 let if_rev = control..(control + qubits);
@@ -91,7 +92,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                     .modifiers
                     .modified(tket_op)
                     .unwrap_or_else(|| unreachable!());
-                let new = self.add_node_control(new_fn, new_op);
+                let new = self.add_node_control(new_fn, new_op, metadata);
 
                 if !dagger {
                     let incoming = control..new_fn.hugr().num_inputs(new);
@@ -99,13 +100,22 @@ impl<N: HugrNode> ModifierResolver<N> {
                     Ok(PortVector::from_single_node(new, incoming, outgoing))
                 } else {
                     // If daggered
-                    let halfturn = new_fn.add_child_node(RotationOp::to_halfturns);
-                    let reversed_float = new_fn
-                        .add_dataflow_op(FloatOps::fneg, vec![Wire::new(halfturn, 0)])
-                        .map(|out| out.out_wire(0))?;
-                    let reversed = new_fn
-                        .add_dataflow_op(RotationOp::from_halfturns_unchecked, vec![reversed_float])
-                        .map(|out| out.out_wire(0))?;
+                    let halfturn =
+                        add_node_with_metadata(new_fn, RotationOp::to_halfturns, metadata);
+                    let reversed_float = add_dataflow_op_with_metadata(
+                        new_fn,
+                        FloatOps::fneg,
+                        vec![Wire::new(halfturn, 0)],
+                        metadata,
+                    )
+                    .map(|out| out.out_wire(0))?;
+                    let reversed = add_dataflow_op_with_metadata(
+                        new_fn,
+                        RotationOp::from_halfturns_unchecked,
+                        vec![reversed_float],
+                        metadata,
+                    )
+                    .map(|out| out.out_wire(0))?;
 
                     new_fn.hugr_mut().connect(
                         reversed.node(),
@@ -143,17 +153,21 @@ impl<N: HugrNode> ModifierResolver<N> {
                 // CnH(cs,t) = CnRy(cs,t,π/2); CnX(cs,t). For H†, reverse and dagger.
                 let (mut pv_ry, pv_x) = if !dagger {
                     (
-                        self.modify_tket_op(op_node, Ry, new_fn, ancilla)?,
-                        self.modify_tket_op(op_node, X, new_fn, ancilla)?,
+                        self.modify_tket_op(op_node, Ry, new_fn, ancilla, metadata)?,
+                        self.modify_tket_op(op_node, X, new_fn, ancilla, metadata)?,
                     )
                 } else {
                     let (pv_x, pv_ry) = (
-                        self.modify_tket_op(op_node, X, new_fn, ancilla)?,
-                        self.modify_tket_op(op_node, Ry, new_fn, ancilla)?,
+                        self.modify_tket_op(op_node, X, new_fn, ancilla, metadata)?,
+                        self.modify_tket_op(op_node, Ry, new_fn, ancilla, metadata)?,
                     );
                     (pv_ry, pv_x)
                 };
-                let angle = new_fn.add_load_value(ConstRotation::new(0.5).unwrap());
+                let angle = add_load_value_with_metadata(
+                    new_fn,
+                    ConstRotation::new(0.5).unwrap(),
+                    metadata,
+                );
                 // let angle = new_fn
                 //     .add_dataflow_op(RotationOp::from_halfturns_unchecked, vec![angle])
                 //     .unwrap()
@@ -169,9 +183,9 @@ impl<N: HugrNode> ModifierResolver<N> {
             }
             Rx => {
                 // CnRx(cs,t,θ) = H(t); CnRz(cs,t,θ); H(t).
-                let h1 = new_fn.add_child_node(H);
-                let h2 = new_fn.add_child_node(H);
-                let mut pv = self.modify_tket_op(op_node, Rz, new_fn, ancilla)?;
+                let h1 = add_node_with_metadata(new_fn, H, metadata);
+                let h2 = add_node_with_metadata(new_fn, H, metadata);
+                let mut pv = self.modify_tket_op(op_node, Rz, new_fn, ancilla, metadata)?;
                 pv.incoming[0] = connect_by_num(new_fn, &pv.incoming[0], h1, 0);
                 pv.outgoing[0] = connect_by_num(new_fn, &pv.outgoing[0], h2, 0);
                 Ok(pv)
@@ -184,9 +198,9 @@ impl<N: HugrNode> ModifierResolver<N> {
                     CY => (CX, 1),
                     _ => unreachable!(),
                 };
-                let s = new_fn.add_child_node(S);
-                let sdg = new_fn.add_child_node(Sdg);
-                let mut pv = self.modify_tket_op(op_node, gate, new_fn, ancilla)?;
+                let s = add_node_with_metadata(new_fn, S, metadata);
+                let sdg = add_node_with_metadata(new_fn, Sdg, metadata);
+                let mut pv = self.modify_tket_op(op_node, gate, new_fn, ancilla, metadata)?;
                 if !dagger {
                     pv.incoming[targ] = connect_by_num(new_fn, &pv.incoming[targ], sdg, 0);
                     pv.outgoing[targ] = connect_by_num(new_fn, &pv.outgoing[targ], s, 0);
@@ -204,17 +218,25 @@ impl<N: HugrNode> ModifierResolver<N> {
 
                 self.modifiers.dagger = false;
 
-                let rot = new_fn.add_load_value(ConstRotation::new(angle).unwrap());
-                let rot_2 = new_fn.add_load_value(ConstRotation::new(angle * 2.0).unwrap());
+                let rot = add_load_value_with_metadata(
+                    new_fn,
+                    ConstRotation::new(angle).unwrap(),
+                    metadata,
+                );
+                let rot_2 = add_load_value_with_metadata(
+                    new_fn,
+                    ConstRotation::new(angle * 2.0).unwrap(),
+                    metadata,
+                );
 
                 // CU(cs,t,2θ);
-                let mut pv_u = self.modify_tket_op(op_node, gate, new_fn, ancilla)?;
+                let mut pv_u = self.modify_tket_op(op_node, gate, new_fn, ancilla, metadata)?;
                 connect(new_fn, &rot_2.into(), &pv_u.incoming[1])?;
                 let mut t = pv_u.outgoing[0].try_into().unwrap();
 
                 // CPhase(cs,θ);
                 let theta_inputs = self.with_ancilla(&mut t, ancilla, |this, ancilla| {
-                    this.modify_global_phase(op_node, false, new_fn, ancilla)
+                    this.modify_global_phase(op_node, false, new_fn, ancilla, metadata)
                 })?;
                 pv_u.outgoing[0] = t.into();
                 for theta_in in theta_inputs {
@@ -246,7 +268,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modifiers.control = n;
                 let cs2_last = cs2.last_mut().unwrap();
                 let pv1 = self.with_ancilla(cs2_last, ancilla, |this, ancilla| {
-                    this.modify_tket_op(nd, Toffoli, new_fn, ancilla)
+                    this.modify_tket_op(nd, Toffoli, new_fn, ancilla, metadata)
                 })?;
                 let pv1_state_in = Self::state_order_input(&pv1)?;
                 let pv1_state_out = Self::state_order_output(&pv1)?;
@@ -261,7 +283,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modifiers.control = m;
                 let cs1 = mem::replace(self.controls(), cs2);
                 let pv2 = self.with_ancilla(&mut x, ancilla, |this, ancilla| {
-                    this.modify_tket_op(nd, CX, new_fn, ancilla)
+                    this.modify_tket_op(nd, CX, new_fn, ancilla, metadata)
                 })?;
                 let pv2_state_in = Self::state_order_input(&pv2)?;
                 let pv2_state_out = Self::state_order_output(&pv2)?;
@@ -275,7 +297,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 let mut cs2 = mem::replace(self.controls(), cs1);
                 let cs2_last = cs2.last_mut().unwrap();
                 let pv3 = self.with_ancilla(cs2_last, ancilla, |this, ancilla| {
-                    this.modify_tket_op(nd, Toffoli, new_fn, ancilla)
+                    this.modify_tket_op(nd, Toffoli, new_fn, ancilla, metadata)
                 })?;
                 let pv3_state_in = Self::state_order_input(&pv3)?;
                 let pv3_state_out = Self::state_order_output(&pv3)?;
@@ -290,7 +312,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modifiers.control = m;
                 let cs1 = mem::replace(self.controls(), cs2);
                 let pv4 = self.with_ancilla(&mut x, ancilla, |this, ancilla| {
-                    this.modify_tket_op(nd, CX, new_fn, ancilla)
+                    this.modify_tket_op(nd, CX, new_fn, ancilla, metadata)
                 })?;
                 let pv4_state_in = Self::state_order_input(&pv4)?;
                 let pv4_state_out = Self::state_order_output(&pv4)?;
@@ -327,7 +349,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                     ctrls.push(self.pop_control().unwrap());
                 }
 
-                let mut pv = self.modify_tket_op(op_node, Toffoli, new_fn, ancilla)?;
+                let mut pv = self.modify_tket_op(op_node, Toffoli, new_fn, ancilla, metadata)?;
 
                 if dagger {
                     mem::swap(&mut pv.incoming, &mut pv.outgoing)
@@ -349,31 +371,43 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modifiers.dagger = false;
 
                 // rotations
-                let halfturns = new_fn.add_child_node(RotationOp::to_halfturns);
-                let half_const = new_fn.add_load_value(ConstF64::new(0.5));
-                let half_f64 = new_fn
-                    .add_dataflow_op(FloatOps::fmul, vec![Wire::new(halfturns, 0), half_const])
-                    .map(|out| out.out_wire(0))?;
-                let half_f64_neg = new_fn
-                    .add_dataflow_op(FloatOps::fneg, vec![half_f64])
-                    .map(|out| out.out_wire(0))?;
-                let mut angle_pos = new_fn
-                    .add_dataflow_op(RotationOp::from_halfturns_unchecked, vec![half_f64])
-                    .map(|out| out.node())?;
-                let mut angle_neg = new_fn
-                    .add_dataflow_op(RotationOp::from_halfturns_unchecked, vec![half_f64_neg])
-                    .map(|out| out.node())?;
+                let halfturns = add_node_with_metadata(new_fn, RotationOp::to_halfturns, metadata);
+                let half_const = add_load_value_with_metadata(new_fn, ConstF64::new(0.5), metadata);
+                let half_f64 = add_dataflow_op_with_metadata(
+                    new_fn,
+                    FloatOps::fmul,
+                    vec![Wire::new(halfturns, 0), half_const],
+                    metadata,
+                )
+                .map(|out| out.out_wire(0))?;
+                let half_f64_neg =
+                    add_dataflow_op_with_metadata(new_fn, FloatOps::fneg, vec![half_f64], metadata)
+                        .map(|out| out.out_wire(0))?;
+                let mut angle_pos = add_dataflow_op_with_metadata(
+                    new_fn,
+                    RotationOp::from_halfturns_unchecked,
+                    vec![half_f64],
+                    metadata,
+                )
+                .map(|out| out.node())?;
+                let mut angle_neg = add_dataflow_op_with_metadata(
+                    new_fn,
+                    RotationOp::from_halfturns_unchecked,
+                    vec![half_f64_neg],
+                    metadata,
+                )
+                .map(|out| out.node())?;
                 if dagger {
                     mem::swap(&mut angle_pos, &mut angle_neg);
                 }
 
                 // Rz(t,theta/2)
-                let crz_pos = new_fn.add_child_node(Rz);
+                let crz_pos = add_node_with_metadata(new_fn, Rz, metadata);
                 new_fn.hugr_mut().connect(angle_pos, 0, crz_pos, 1);
                 let mut t = Wire::new(crz_pos, 0).into();
 
                 // CnCX(cs,c,t)
-                let pv1 = self.modify_tket_op(op_node, CX, new_fn, ancilla)?;
+                let pv1 = self.modify_tket_op(op_node, CX, new_fn, ancilla, metadata)?;
                 let pv1_state_in = Self::state_order_input(&pv1)?;
                 let pv1_state_out = Self::state_order_output(&pv1)?;
                 let mut incoming = vec![pv1.incoming[0], (crz_pos, IncomingPort::from(0)).into()];
@@ -382,12 +416,12 @@ impl<N: HugrNode> ModifierResolver<N> {
                 t = pv1.outgoing[1];
 
                 // Rz(t,-theta/2)
-                let crz_neg = new_fn.add_child_node(Rz);
+                let crz_neg = add_node_with_metadata(new_fn, Rz, metadata);
                 t = connect_by_num(new_fn, &t, crz_neg, 0);
                 new_fn.hugr_mut().connect(angle_neg, 0, crz_neg, 1);
 
                 // CnCX(cs,c,t)
-                let pv2 = self.modify_tket_op(op_node, CX, new_fn, ancilla)?;
+                let pv2 = self.modify_tket_op(op_node, CX, new_fn, ancilla, metadata)?;
                 let pv2_state_in = Self::state_order_input(&pv2)?;
                 let pv2_state_out = Self::state_order_output(&pv2)?;
                 connect(new_fn, &c, &pv2.incoming[0])?;
@@ -460,7 +494,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 };
                 let mut last_control = self.pop_control().unwrap();
 
-                let mut pv = self.modify_tket_op(op_node, c_op, new_fn, ancilla)?;
+                let mut pv = self.modify_tket_op(op_node, c_op, new_fn, ancilla, metadata)?;
                 let last_dw = if !dagger {
                     let c_in = pv.incoming.remove(0);
                     connect(new_fn, &c_in, &last_control.into())?;
@@ -484,9 +518,9 @@ impl<N: HugrNode> ModifierResolver<N> {
             }
             CZ => {
                 // Cn+1Z(cs,c,t) = H(t); Cn+1X(cs,c,t); H(t).
-                let h1 = new_fn.add_child_node(H);
-                let h2 = new_fn.add_child_node(H);
-                let mut pv = self.modify_tket_op(op_node, CX, new_fn, ancilla)?;
+                let h1 = add_node_with_metadata(new_fn, H, metadata);
+                let h2 = add_node_with_metadata(new_fn, H, metadata);
+                let mut pv = self.modify_tket_op(op_node, CX, new_fn, ancilla, metadata)?;
                 pv.incoming[1] = connect_by_num(new_fn, &pv.incoming[1], h1, 0);
                 pv.outgoing[1] = connect_by_num(new_fn, &pv.outgoing[1], h2, 0);
                 Ok(pv)
@@ -507,7 +541,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modifiers.control = 1;
                 let c = self.controls().pop().unwrap();
                 let cs = mem::replace(self.controls(), vec![c]);
-                let pv_crx1 = self.modify_tket_op(op_node, V, new_fn, ancilla)?;
+                let pv_crx1 = self.modify_tket_op(op_node, V, new_fn, ancilla, metadata)?;
                 let pv_crx1_state_in = Self::state_order_input(&pv_crx1)?;
                 let pv_crx1_state_out = Self::state_order_output(&pv_crx1)?;
                 incoming.push(pv_crx1.incoming[0]);
@@ -517,7 +551,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modifiers.control = control - 1;
                 let c = mem::replace(self.controls(), cs)[0];
                 let pv_x1 = self.with_ancilla(&mut targ, ancilla, |this, ancilla| {
-                    this.modify_tket_op(op_node, tket_op, new_fn, ancilla)
+                    this.modify_tket_op(op_node, tket_op, new_fn, ancilla, metadata)
                 })?;
                 let pv_x1_state_in = Self::state_order_input(&pv_x1)?;
                 let pv_x1_state_out = Self::state_order_output(&pv_x1)?;
@@ -530,7 +564,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 // CVdg(c,t)
                 self.modifiers.control = 1;
                 let cs = mem::replace(self.controls(), vec![c]);
-                let pv_crx2 = self.modify_tket_op(op_node, Vdg, new_fn, ancilla)?;
+                let pv_crx2 = self.modify_tket_op(op_node, Vdg, new_fn, ancilla, metadata)?;
                 let pv_crx2_state_in = Self::state_order_input(&pv_crx2)?;
                 let pv_crx2_state_out = Self::state_order_output(&pv_crx2)?;
                 connect(new_fn, &targ.into(), &pv_crx2.incoming[0])?;
@@ -541,7 +575,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 let mut c = mem::replace(self.controls(), cs)[0];
                 assert_eq!(self.controls().len(), self.control_num());
                 let pv_x2 = self.with_ancilla(&mut targ, ancilla, |this, ancilla| {
-                    this.modify_tket_op(op_node, tket_op, new_fn, ancilla)
+                    this.modify_tket_op(op_node, tket_op, new_fn, ancilla, metadata)
                 })?;
                 let pv_x2_state_in = Self::state_order_input(&pv_x2)?;
                 let pv_x2_state_out = Self::state_order_output(&pv_x2)?;
@@ -557,7 +591,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                     self.push_control(port.try_into().unwrap());
                 }
                 let pv_cnrx = self.with_ancilla(&mut c, ancilla, |this, ancilla| {
-                    this.modify_tket_op(op_node, V, new_fn, ancilla)
+                    this.modify_tket_op(op_node, V, new_fn, ancilla, metadata)
                 })?;
                 let pv_cnrx_state_in = Self::state_order_input(&pv_cnrx)?;
                 let pv_cnrx_state_out = Self::state_order_output(&pv_cnrx)?;
@@ -701,7 +735,13 @@ mod test {
         let mut resolver = ModifierResolver::new();
 
         let port_vector = resolver
-            .modify_tket_op(op_node, TketOp::X, &mut func, &mut vec![])
+            .modify_tket_op(
+                op_node,
+                TketOp::X,
+                &mut func,
+                &mut vec![],
+                &NodeMetadataMap::new(),
+            )
             .unwrap();
 
         let (new_node, first_input): (_, IncomingPort) =
@@ -758,7 +798,13 @@ mod test {
 
         let port_vector = resolver.with_state_order_edges(insert_state_order_edges, |resolver| {
             resolver
-                .modify_tket_op(op_node, TketOp::Toffoli, &mut func, &mut vec![inputs[3]])
+                .modify_tket_op(
+                    op_node,
+                    TketOp::Toffoli,
+                    &mut func,
+                    &mut vec![inputs[3]],
+                    &NodeMetadataMap::new(),
+                )
                 .unwrap()
         });
 
@@ -805,7 +851,13 @@ mod test {
             vec![]
         };
         let pv = resolver
-            .modify_tket_op(op_node, TketOp::Toffoli, &mut func, &mut ancilla)
+            .modify_tket_op(
+                op_node,
+                TketOp::Toffoli,
+                &mut func,
+                &mut ancilla,
+                &NodeMetadataMap::new(),
+            )
             .unwrap();
 
         // Every emitted gate preserves the identity of its qubit ports. Follow
@@ -879,7 +931,13 @@ mod test {
             let mut resolver = ModifierResolver::new();
             resolver.modifiers.dagger = true;
 
-            let result = resolver.modify_tket_op(op_node, op, &mut func, &mut vec![]);
+            let result = resolver.modify_tket_op(
+                op_node,
+                op,
+                &mut func,
+                &mut vec![],
+                &NodeMetadataMap::new(),
+            );
             match result {
                 Err(ModifierResolverErrors::UnResolvable { node, msg, optype }) => {
                     assert_eq!(node, op_node);

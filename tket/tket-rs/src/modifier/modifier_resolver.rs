@@ -123,14 +123,17 @@ use crate::{TketOp, extension::global_phase::GlobalPhase, modifier::Modifier};
 
 use hugr::{
     HugrView, IncomingPort, Node, OutgoingPort, Port, PortIndex, Wire,
-    builder::{CFGBuilder, Container, Dataflow, SubContainer},
+    builder::{BuildHandle, CFGBuilder, Container, Dataflow, SubContainer},
     core::HugrNode,
     extension::{
         prelude::{MakeTuple, UnpackTuple, qb_t},
         simple_op::MakeExtensionOp,
     },
-    hugr::hugrmut::HugrMut,
-    ops::{CFG, OpTrait, OpType, handle::NodeHandle},
+    hugr::{NodeMetadataMap, hugrmut::HugrMut},
+    ops::{
+        CFG, OpTrait, OpType, Value,
+        handle::{DataflowOpID, NodeHandle},
+    },
     std_extensions::collections::array::array_type,
     types::{EdgeKind, FuncTypeBase, Signature, Type},
 };
@@ -625,8 +628,13 @@ impl<N: HugrNode> ModifierResolver<N> {
     }
 
     /// Add a node to the builder, plugging the control qubits to the first n-inputs and outputs.
-    fn add_node_control(&mut self, new_dfg: &mut impl Container, op: impl Into<OpType>) -> Node {
-        let node = new_dfg.add_child_node(op);
+    fn add_node_control(
+        &mut self,
+        new_dfg: &mut impl Container,
+        op: impl Into<OpType>,
+        metadata: &NodeMetadataMap,
+    ) -> Node {
+        let node = add_node_with_metadata(new_dfg, op, metadata);
         for (i, ctrl) in self.controls().iter_mut().enumerate() {
             new_dfg
                 .hugr_mut()
@@ -1052,40 +1060,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         Ok(())
     }
 
-    /// Preserve all metadata on every operation emitted by this rewrite.
     fn modify_extension_op(
-        &mut self,
-        h: &impl HugrMut<Node = N>,
-        op_node: N,
-        optype: &OpType,
-        new_dfg: &mut impl Dataflow,
-    ) -> Result<(), ModifierResolverErrors<N>> {
-        let metadata = h.node_metadata_map(op_node);
-        if metadata.is_empty() {
-            return self.rewrite_extension_op(h, op_node, optype, new_dfg);
-        }
-
-        // Builders append children. Walk back to this boundary to visit only the
-        // current decomposition, including intermediate gates absent from the port map.
-        let parent = new_dfg.container_node();
-        let previous_last = new_dfg.hugr().children(parent).next_back();
-        self.rewrite_extension_op(h, op_node, optype, new_dfg)?;
-        let graph = new_dfg.hugr();
-        let emitted = graph
-            .children(parent)
-            .rev()
-            .take_while(|&n| Some(n) != previous_last)
-            .collect_vec();
-        for node in emitted {
-            new_dfg
-                .hugr_mut()
-                .node_metadata_map_mut(node)
-                .clone_from(metadata);
-        }
-        Ok(())
-    }
-
-    fn rewrite_extension_op(
         &mut self,
         h: &impl HugrMut<Node = N>,
         op_node: N,
@@ -1112,11 +1087,23 @@ impl<N: HugrNode> ModifierResolver<N> {
                     && h.single_linked_output(op_node, port).is_some()
             });
             self.with_state_order_edges(is_state_order_target, |this| {
-                let pv = this.modify_tket_op(op_node, tket_op, new_dfg, &mut vec![])?;
+                let pv = this.modify_tket_op(
+                    op_node,
+                    tket_op,
+                    new_dfg,
+                    &mut vec![],
+                    h.node_metadata_map(op_node),
+                )?;
                 this.add_edge_from_pv(h, op_node, pv)
             })
         } else if global_phase {
-            let inputs = self.modify_global_phase(op_node, true, new_dfg, &mut vec![])?;
+            let inputs = self.modify_global_phase(
+                op_node,
+                true,
+                new_dfg,
+                &mut vec![],
+                h.node_metadata_map(op_node),
+            )?;
             self.corresp_map().insert(
                 (op_node, IncomingPort::from(0)).into(),
                 inputs.into_iter().map(Into::into).collect(),
@@ -1187,7 +1174,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         }
 
         // Under dagger, reverse the tuple operation and all its ports.
-        let node = new_dfg.add_child_node(reversed);
+        let node = add_node_with_metadata(new_dfg, reversed, h.node_metadata_map(n));
         for port in h.all_node_ports(n) {
             self.map_insert(DirWire(n, port), DirWire::new(node, port).reverse())?;
         }
@@ -1330,6 +1317,57 @@ impl<N: HugrNode> ModifierResolver<N> {
 
         Ok(())
     }
+}
+
+/// Add a child node and preserve the source operation's metadata.
+fn add_node_with_metadata(
+    builder: &mut impl Container,
+    op: impl Into<OpType>,
+    metadata: &NodeMetadataMap,
+) -> Node {
+    let node = builder.add_child_node(op);
+    if !metadata.is_empty() {
+        builder
+            .hugr_mut()
+            .node_metadata_map_mut(node)
+            .clone_from(metadata);
+    }
+    node
+}
+
+/// Add and wire an operation, preserving the source operation's metadata.
+fn add_dataflow_op_with_metadata(
+    builder: &mut impl Dataflow,
+    op: impl Into<OpType>,
+    inputs: impl IntoIterator<Item = Wire>,
+    metadata: &NodeMetadataMap,
+) -> Result<BuildHandle<DataflowOpID>, BuildError> {
+    let handle = builder.add_dataflow_op(op, inputs)?;
+    if !metadata.is_empty() {
+        builder
+            .hugr_mut()
+            .node_metadata_map_mut(handle.node())
+            .clone_from(metadata);
+    }
+    Ok(handle)
+}
+
+/// Preserve metadata on both the constant and the node that loads it.
+fn add_load_value_with_metadata(
+    builder: &mut impl Dataflow,
+    value: impl Into<Value>,
+    metadata: &NodeMetadataMap,
+) -> Wire {
+    let value: Value = value.into();
+    let constant = add_node_with_metadata(builder, hugr::ops::Const::from(value), metadata);
+    let loaded = builder.load_const(&constant.into());
+    if !metadata.is_empty() {
+        builder
+            .hugr_mut()
+            .node_metadata_map_mut(loaded.node())
+            .clone_from(metadata);
+    }
+    loaded
 }
 
 /// Copy all metadata when replacing a node in the same HUGR.
