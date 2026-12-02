@@ -50,7 +50,7 @@ impl<N: HugrNode> ModifierResolver<N> {
 
         let Some(new_callee) = self.modify_fn_if_needed(h, callee.0, Some(&old_signature))? else {
             // If the function need not be modified, just copy the Call node as is.
-            let new = self.add_node_no_modification(h, call_node, new_dfg)?;
+            let new = self.add_node_no_modification(h, call_node, call.clone(), new_dfg)?;
             self.call_map_insert(callee.0, (new, call.called_function_port()));
             return Ok(());
         };
@@ -226,7 +226,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         if !self.signature_has_quantum_data(&indir_call.signature)
             && Modifier::from_optype(h.get_optype(call_indirect_input)).is_none()
         {
-            self.add_node_no_modification(h, ind_call_node, new_dfg)?;
+            self.add_node_no_modification(h, ind_call_node, indir_call.clone(), new_dfg)?;
             return Ok(());
         }
 
@@ -311,7 +311,7 @@ impl<N: HugrNode> ModifierResolver<N> {
             return self.forget_node(h, n);
         }
         // Plain LoadFunction values still need their static edge restored.
-        let new = self.add_node_no_modification(h, n, new_dfg)?;
+        let new = self.add_node_no_modification(h, n, load.clone(), new_dfg)?;
         let (loaded_func, _) =
             h.single_linked_output(n, load.function_port())
                 .ok_or_else(|| {

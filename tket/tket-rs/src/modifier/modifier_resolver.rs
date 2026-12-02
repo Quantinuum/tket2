@@ -577,9 +577,10 @@ impl<N: HugrNode> ModifierResolver<N> {
         &mut self,
         h: &impl HugrView<Node = N>,
         old_n: N,
+        op: impl Into<OpType>,
         new_dfg: &mut impl Container,
     ) -> Result<Node, ModifierResolverErrors<N>> {
-        let node = new_dfg.add_child_node(h.get_optype(old_n).clone());
+        let node = new_dfg.add_child_node(op);
         let metadata = h.node_metadata_map(old_n);
         if !metadata.is_empty() {
             new_dfg
@@ -818,7 +819,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.modify_extension_op(h, target_node, optype, new_dfg)?;
             }
             OpType::Const(_) | OpType::LoadConstant(_) | OpType::OpaqueOp(_) | OpType::Tag(_) => {
-                self.add_node_no_modification(h, target_node, new_dfg)?;
+                self.add_node_no_modification(h, target_node, optype.clone(), new_dfg)?;
             }
 
             // Invalid nodes
@@ -1104,7 +1105,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         let global_phase = GlobalPhase::from_optype(optype).is_some();
         if (tket_op.is_some() || global_phase) && self.control_num() == 0 && !self.modifiers.dagger
         {
-            self.add_node_no_modification(h, op_node, new_dfg)?;
+            self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
             return Ok(());
         }
         if let Some(tket_op) = tket_op {
@@ -1131,7 +1132,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         {
             Ok(())
         } else if !self.signature_has_quantum_data(&signature) {
-            self.add_node_no_modification(h, op_node, new_dfg)?;
+            self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
             Ok(())
         } else {
             // Some other Hugr extension operation.
@@ -1172,7 +1173,7 @@ impl<N: HugrNode> ModifierResolver<N> {
 
         if !self.modifiers.dagger {
             // Without dagger, just add the node without modification.
-            self.add_node_no_modification(h, n, new_dfg)?;
+            self.add_node_no_modification(h, n, optype.clone(), new_dfg)?;
             return Ok(true);
         }
 
