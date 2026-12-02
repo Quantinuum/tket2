@@ -9,11 +9,11 @@ use hugr::{
     ops::{Call, CallIndirect, DataflowOpTrait, LoadFunction, OpType},
 };
 
-use super::{DEBUGINFO_META_KEY, ModifierResolver, ModifierResolverErrors};
+use super::{ModifierResolver, ModifierResolverErrors};
 use crate::extension::modifier::Modifier;
+use hugr_core::hugr::internal::HugrMutInternals;
 
-/// A rewritten call or loader keeps its own source location even if the original
-/// loader was shared or the replacement call needs extra control-array operations.
+/// Add a replacement node preserving metadata;
 fn add_replacement<H: HugrView>(
     source: &H,
     old: H::Node,
@@ -21,10 +21,12 @@ fn add_replacement<H: HugrView>(
     op: impl Into<OpType>,
 ) -> hugr::Node {
     let new = new_dfg.add_child_node(op);
-    if let Some(record) = source.get_metadata_any(old, DEBUGINFO_META_KEY) {
+    let metadata = source.node_metadata_map(old);
+    if !metadata.is_empty() {
         new_dfg
             .hugr_mut()
-            .set_metadata_any(new, DEBUGINFO_META_KEY, record.clone());
+            .node_metadata_map_mut(new)
+            .clone_from(metadata);
     }
     new
 }

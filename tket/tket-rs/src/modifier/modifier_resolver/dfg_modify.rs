@@ -30,6 +30,7 @@ use crate::extension::{global_phase::GlobalPhase, modifier::Modifier};
 use super::{DirWire, ModifierResolver, ModifierResolverErrors, PortExt, copy_metadata};
 
 use crate::metadata;
+use hugr_core::hugr::internal::HugrMutInternals;
 
 impl<N: HugrNode> ModifierResolver<N> {
     /// Modifies the body of a dataflow graph.
@@ -40,6 +41,16 @@ impl<N: HugrNode> ModifierResolver<N> {
         parent_node: N,
         new_dfg: &mut impl Dataflow,
     ) -> Result<(), ModifierResolverErrors<N>> {
+        let old_io = h.get_io(parent_node).unwrap();
+        let new_io = new_dfg.io();
+        for (old, new) in iter::once((parent_node, new_dfg.container_node()))
+            .chain(old_io.into_iter().zip(new_io))
+        {
+            new_dfg
+                .hugr_mut()
+                .node_metadata_map_mut(new)
+                .clone_from(h.node_metadata_map(old));
+        }
         let mut corresp_map = HashMap::new();
         let mut controls = self.init_control_from_input(h, parent_node, new_dfg)?;
         mem::swap(self.corresp_map(), &mut corresp_map);
@@ -468,6 +479,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         // the function was modified without using the custom implementation.
         self.modify_signature(adapter_signature.body_mut(), false);
         let adapter_func = self.build_custom_adapter(h, &spec, adapter_signature, custom_func)?;
+        copy_metadata(h, original_func, adapter_func);
 
         // cache the adapter for future use
         self.custom_adapters.insert(cache_key, adapter_func);
@@ -869,6 +881,11 @@ impl<N: HugrNode> ModifierResolver<N> {
             control_types.extend(conditional.other_inputs.iter()),
             control_types.extend(conditional.outputs.iter()),
         )?;
+        let new_conditional = builder.container_node();
+        builder
+            .hugr_mut()
+            .node_metadata_map_mut(new_conditional)
+            .clone_from(h.node_metadata_map(n));
 
         // remember the current control qubits
         let controls = self.controls().clone();
@@ -877,6 +894,16 @@ impl<N: HugrNode> ModifierResolver<N> {
         for (i, case_node) in iter {
             let tag_wire_num = conditional.sum_rows[i].len();
             let mut case_builder = builder.case_builder(i).unwrap();
+            let old_io = h.get_io(case_node).unwrap();
+            let new_io = case_builder.io();
+            for (old, new) in iter::once((case_node, case_builder.container_node()))
+                .chain(old_io.into_iter().zip(new_io))
+            {
+                case_builder
+                    .hugr_mut()
+                    .node_metadata_map_mut(new)
+                    .clone_from(h.node_metadata_map(old));
+            }
 
             // Set the controls and corresp_map
             let mut corresp_map = HashMap::new();
