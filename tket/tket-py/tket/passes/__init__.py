@@ -521,25 +521,28 @@ class PauliGraphResynthesis(ComposablePass):
     """
     An optimisation pass that resynthesizes a Clifford + Rz circuit by converting it to a Pauli Graph
     and applying various optimisation techniques such as:
+
     - phase folding
     - optional phase polynomial resynthesis for T count reduction
     - a synthesis algorithm from Pauli Graph to Clifford + Rz aimed at reducing the number of 2
-    qubit gates
+      qubit gates
 
     Rotation angles must be numeric as symbolic angles are not supported currently.
 
-    Parameters:
-    - window_size: Sets the size of the sliding window used for lookahead during synthesis. Must be positive.
-    - pool_size: Sets the number of candidate gates to maintain in the pool. Must be positive.
-    - top_up_size: Sets the number of candidate gates to add after each TQE gate. Must be positive.
-    - seed: Sets the random seed used to sample candidate gates. Must be non-negative.
-    - parallel_mode: A :class:`ParallelMode` for candidate synthesis.
-      Defaults to :attr:`ParallelMode.Auto`.
-    - t_optimization: Enable T count optimization. Defaults to False and requires
-      a Clifford + T circuit when enabled.
-    - ancilla_budget: Number of ancillas to allocate per outer circuit for T optimization.
-      Must be non-negative. None uses the largest Hadamard count among the selected
-      dataflow regions. Ignored when t_optimization is False.
+    :param window_size: Sets the size of the sliding window used for lookahead during synthesis.
+        Must be positive.
+    :param pool_size: Sets the number of candidate gates to maintain in the pool.
+        Must be positive.
+    :param top_up_size: Sets the number of candidate gates to add after each TQE gate.
+        Must be positive.
+    :param seed: Sets the random seed used to sample candidate gates. Must be non-negative.
+    :param parallel_mode: A :class:`ParallelMode` for candidate synthesis.
+        Defaults to :attr:`ParallelMode.Auto`.
+    :param t_optimization: Enable T count optimization. Defaults to ``False`` and requires
+        a Clifford + T circuit when enabled.
+    :param ancilla_budget: Number of ancillas to allocate per outer circuit for T optimization.
+        Must be non-negative. ``None`` uses the largest Hadamard count among the selected
+        dataflow regions. Ignored when ``t_optimization`` is ``False``.
     """
 
     window_size: int | None = None
