@@ -105,9 +105,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.104"
+version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
+checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "approx"
@@ -1141,7 +1141,7 @@ dependencies = [
  "petgraph 0.8.3",
  "portgraph 0.16.4",
  "rand 0.10.4",
- "rstest",
+ "rstest 0.28.0",
  "strum",
 ]
 
@@ -1355,9 +1355,25 @@ version = "0.2.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26699905cc795a23e3949585cc7ba3ee8ade090872a27e4316304a777297894a"
 dependencies = [
- "jiff-core",
- "jiff-static",
- "jiff-tzdb-platform",
+ "jiff-core 0.1.5",
+ "jiff-static 0.2.43",
+ "jiff-tzdb-platform 0.1.3",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link",
+]
+
+[[package]]
+name = "jiff"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+dependencies = [
+ "jiff-core 1.0.2",
+ "jiff-static 1.0.3",
+ "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -1375,15 +1391,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "jiff-core"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "jiff-static"
 version = "0.2.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b4ff49b2887190c760b86207b55cdcaabbdecaf7a0660d68aa2ed6f652abf0a"
 dependencies = [
- "jiff-core",
+ "jiff-core 0.1.5",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+dependencies = [
+ "jiff-core 1.0.2",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1393,12 +1430,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fa8377070c6bae868759445e5a77f66d84f0b72f3a054bfb00e6d038b8282da7"
 
 [[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
 name = "jiff-tzdb-platform"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
 dependencies = [
- "jiff-tzdb",
+ "jiff-tzdb 0.1.9",
+]
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb 1.0.0",
 ]
 
 [[package]]
@@ -2117,7 +2169,18 @@ checksum = "b376e512f30a7686a8dbc6aeaace99b3ade1c26c1c63473473a817ade226dafc"
 dependencies = [
  "futures-timer",
  "futures-util",
- "rstest_macros",
+ "rstest_macros 0.28.0",
+]
+
+[[package]]
+name = "rstest"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1493d41b35c0ca33433425bd25fc76f9595f2d6031727bc54a86317d73974f05"
+dependencies = [
+ "futures-timer",
+ "futures-util",
+ "rstest_macros 0.29.0",
 ]
 
 [[package]]
@@ -2135,6 +2198,24 @@ dependencies = [
  "relative-path",
  "rustc_version",
  "syn 2.0.119",
+ "unicode-ident",
+]
+
+[[package]]
+name = "rstest_macros"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c7b2f315394a42e73034681345115eaa5ee454617c3f7bf802dab2a5c02f6c"
+dependencies = [
+ "cfg-if",
+ "glob",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "relative-path",
+ "rustc_version",
+ "syn 3.0.10",
  "unicode-ident",
 ]
 
@@ -2250,7 +2331,7 @@ dependencies = [
  "insta",
  "itertools 0.15.0",
  "pyo3",
- "rstest",
+ "rstest 0.29.0",
  "serde",
  "serde_json",
  "strum",
@@ -2326,9 +2407,9 @@ dependencies = [
 
 [[package]]
 name = "serde_with"
-version = "3.24.0"
+version = "3.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df9adc193c780ef8f159aee8b61e2d5801aaa555e6eb0947fe45530ec506296f"
+checksum = "56cb1ca7c93ae63d6439b5250f6b6b040f7e121f32e5dd2f5d523dd4149b3204"
 dependencies = [
  "base64",
  "bs58",
@@ -2336,7 +2417,8 @@ dependencies = [
  "hex",
  "indexmap 1.9.3",
  "indexmap 2.14.2",
- "jiff",
+ "jiff 0.2.43",
+ "jiff 1.0.3",
  "schemars 0.9.0",
  "schemars 1.2.3",
  "serde_core",
@@ -2347,9 +2429,9 @@ dependencies = [
 
 [[package]]
 name = "serde_with_macros"
-version = "3.24.0"
+version = "3.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e17bbc68e28663bbbb90df47e058aa7eda4fb445b89fe70457bb94fbccf6e49"
+checksum = "cff15a7c864bbec77d9586ca6822bc7c369bdf19e9243134a62b0b51ce26b31f"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -2662,7 +2744,7 @@ name = "tk-pg-bitpacked"
 version = "0.1.1"
 dependencies = [
  "rand 0.10.4",
- "rstest",
+ "rstest 0.29.0",
  "tk-pg-converter",
  "tk-pg-core",
 ]
@@ -2671,7 +2753,7 @@ dependencies = [
 name = "tk-pg-canonical-form"
 version = "0.1.1"
 dependencies = [
- "rstest",
+ "rstest 0.29.0",
  "tk-pg-converter",
  "tk-pg-core",
  "tk-pg-ir-kernels",
@@ -2683,7 +2765,7 @@ dependencies = [
 name = "tk-pg-converter"
 version = "0.1.1"
 dependencies = [
- "rstest",
+ "rstest 0.29.0",
  "serde_json",
  "thiserror 2.0.21",
  "tk-pg-core",
@@ -2708,7 +2790,7 @@ dependencies = [
  "indicatif",
  "rand 0.10.4",
  "rayon",
- "rstest",
+ "rstest 0.29.0",
  "tk-pg-bitpacked",
  "tk-pg-canonical-form",
  "tk-pg-converter",
@@ -2771,7 +2853,7 @@ version = "0.1.1"
 dependencies = [
  "rand 0.10.4",
  "rayon",
- "rstest",
+ "rstest 0.29.0",
  "tk-pg-bitpacked",
  "tk-pg-converter",
  "tk-pg-core",
@@ -2783,7 +2865,7 @@ dependencies = [
 name = "tk-pg-rebase"
 version = "0.1.1"
 dependencies = [
- "rstest",
+ "rstest 0.29.0",
  "tk-pg-converter",
  "tk-pg-core",
 ]
@@ -2838,7 +2920,7 @@ dependencies = [
  "proptest-recurse",
  "rayon",
  "rmp-serde",
- "rstest",
+ "rstest 0.29.0",
  "serde",
  "serde_json",
  "serde_with",
@@ -2873,6 +2955,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tket-migrate"
+version = "0.1.0"
+dependencies = [
+ "hugr",
+ "hugr-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tket",
+ "typetag",
+]
+
+[[package]]
 name = "tket-py"
 version = "0.0.0"
 dependencies = [
@@ -2885,7 +2980,7 @@ dependencies = [
  "portmatching",
  "pyo3",
  "rayon",
- "rstest",
+ "rstest 0.29.0",
  "serde",
  "serde_json",
  "strum",
@@ -2914,7 +3009,7 @@ dependencies = [
  "lazy_static",
  "petgraph 0.8.3",
  "rayon",
- "rstest",
+ "rstest 0.29.0",
  "serde",
  "serde_json",
  "smol_str",
@@ -2935,7 +3030,7 @@ dependencies = [
  "itertools 0.15.0",
  "libc",
  "rayon",
- "rstest",
+ "rstest 0.29.0",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
