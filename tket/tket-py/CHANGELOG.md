@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.17](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.16...tket-py-v0.15.17) (2026-12-02)
+
+### Bug Fixes
+
+* Support `SetBits` operations in `PauliGraphResynthesis` ([#2125](https://github.com/Quantinuum/tket2/issues/2125)) ([b566382](https://github.com/Quantinuum/tket2/commit/b566382bb74e22af2e86fc69e9d3f7792528dbcb))
+* Skip regions with no qubits in `PauliGraphResynthesis` ([#2198](https://github.com/Quantinuum/tket2/issues/2198)) ([ee9a524](https://github.com/Quantinuum/tket2/commit/ee9a52467a055178c1572558064d9769df937204))
+
+### Documentation
+
+* Fix docstring formatting for `PauliGraphResynthesis` ([#2199](https://github.com/Quantinuum/tket2/issues/2199)) ([ecfbc7d](https://github.com/Quantinuum/tket2/commit/ecfbc7d44ecbcd439d279b2961bc3e5363467845))
+
 ## [0.15.16](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.15...tket-py-v0.15.16) (2026-11-24)
 
 ### Features
