@@ -497,55 +497,6 @@ mod tests {
         h.validate().unwrap();
     }
 
-    #[test]
-    #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
-    fn replacement_loaders_and_calls_keep_their_own_locations() {
-        use serde_json::json;
-        let (mut h, inner) = modifier_test_hugr(
-            2,
-            1,
-            |module, _| ordered_loader_function(module, 2, None),
-            false,
-        );
-        let main = h.entrypoint();
-        // Each caller has its own loader location. The inner loader is shared by two calls.
-        let location = |line| json!({"kind": "location", "line_no": line, "column": 1});
-        for (caller, line) in [(main, 10), (inner, 20)] {
-            let children = h.children(caller).collect_vec();
-            let mut call_line = line;
-            for n in children {
-                if h.get_optype(n).is_load_function() {
-                    h.set_metadata_any(n, DEBUGINFO_META_KEY, location(line));
-                } else if h.get_optype(n).is_call_indirect() {
-                    call_line += 1;
-                    h.set_metadata_any(n, DEBUGINFO_META_KEY, location(call_line));
-                }
-            }
-        }
-        test_resolve(&mut h);
-        let rebuilt =
-            dfg_modify::find_module_func_by_name(&h, "__modified__ordered_loader[C1]").unwrap();
-        for (caller, line, count) in [(main, 10, 1), (rebuilt, 20, 2)] {
-            let mut call_lines = Vec::new();
-            for call in h
-                .children(caller)
-                .filter(|&n| h.get_optype(n).is_call_indirect())
-            {
-                let (loader, _) = h.single_linked_output(call, 0).unwrap();
-                assert_eq!(
-                    h.get_metadata_any(loader, DEBUGINFO_META_KEY),
-                    Some(&location(line))
-                );
-                let info = h
-                    .get_metadata::<hugr_core::metadata::LocationRecord>(call)
-                    .unwrap();
-                call_lines.push(info.line_no);
-            }
-            call_lines.sort_unstable();
-            assert_eq!(call_lines, (line + 1..=line + count).collect_vec());
-        }
-    }
-
     #[rstest::rstest]
     #[case::incoming(true)]
     #[case::outgoing(false)]
