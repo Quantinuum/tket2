@@ -6,43 +6,24 @@ import tket_exts
 from hugr.build import Dfg
 from hugr.cli import validate
 from hugr.ops import ExtOp
-from hugr.tys import Bool, ExtType, FunctionType, ListArg, Option, Qubit
+from hugr.tys import Bool, ExtType, FunctionType, Qubit
 from tket_exts.tket._util import TketExtension
 
 
 def ext_cell() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
     ext = tket_exts.cell
-    get_op = ext().get_op
-    handle = ext.cell_t(Qubit)
-    bit_cell = ext.cell_t(Bool)
-    qubit = [Qubit.type_arg()]
-    bit = [Bool.type_arg()]
-    callback = FunctionType([Qubit, Bool], [Qubit, Bool, Qubit])
     return (
         ext,
-        [handle],
+        [ext.cell_t(Qubit)],
         [
-            get_op("New").instantiate(qubit, FunctionType([Qubit], [handle])),
-            get_op("Read").instantiate(bit, FunctionType([bit_cell], [bit_cell, Bool])),
-            get_op("Write").instantiate(
-                bit, FunctionType([bit_cell, Bool], [bit_cell])
-            ),
-            get_op("Swap").instantiate(
-                qubit, FunctionType([handle, Qubit], [handle, Qubit])
-            ),
-            get_op("Dup").instantiate(qubit, FunctionType([handle], [handle, handle])),
-            get_op("Eq").instantiate(
-                qubit, FunctionType([handle, handle], [handle, handle, Bool])
-            ),
-            get_op("Free").instantiate(qubit, FunctionType([handle], [Option(Qubit)])),
-            get_op("Map").instantiate(
-                [
-                    Qubit.type_arg(),
-                    ListArg([Bool.type_arg()]),
-                    ListArg([Bool.type_arg(), Qubit.type_arg()]),
-                ],
-                FunctionType([handle, callback, Bool], [handle, Bool, Qubit]),
-            ),
+            ext.new(Qubit),
+            ext.read(Bool),
+            ext.write(Bool),
+            ext.swap(Qubit),
+            ext.dup(Qubit),
+            ext.eq(Qubit),
+            ext.free(Qubit),
+            ext.map(Qubit, extra_inputs=[Bool], extra_outputs=[Bool, Qubit]),
         ],
     )
 
