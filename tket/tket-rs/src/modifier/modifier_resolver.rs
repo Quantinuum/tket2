@@ -712,7 +712,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         )?;
         // Insert the new loader and connect it to the modified function.
         let new_load_node = hugr.add_node_before(indirect_call_node, new_load_op);
-        copy_debug_info_within(hugr, load_node, new_load_node);
+        copy_metadata(hugr, load_node, new_load_node);
         hugr.connect(modified_fn, 0, new_load_node, 0);
         // Transfer order dependencies before removing the original loader.
         let old_op = hugr.get_optype(load_node);
@@ -1167,7 +1167,7 @@ impl<N: HugrNode> ModifierResolver<N> {
             .filter(|ty| self.qubit_finder.contains_element_type(ty))
             .count();
         if num_quantum == 0 {
-            // Let the caller copy the classical operation.
+            // Take existing classical path instead (`modify_dataflow_op`).
             return Ok(false);
         }
 
@@ -1322,7 +1322,7 @@ impl<N: HugrNode> ModifierResolver<N> {
 }
 
 /// Copy source provenance when replacing a node in the same HUGR.
-fn copy_debug_info_within<H: HugrMut>(h: &mut H, source: H::Node, replacement: H::Node) {
+fn copy_metadata<H: HugrMut>(h: &mut H, source: H::Node, replacement: H::Node) {
     if let Some(record) = h.get_metadata_any(source, DEBUGINFO_META_KEY).cloned() {
         h.set_metadata_any(replacement, DEBUGINFO_META_KEY, record);
     }
