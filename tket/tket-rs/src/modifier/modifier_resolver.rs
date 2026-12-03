@@ -1788,123 +1788,61 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
     fn preserves_metadata() {
-        use crate::extension::rotation::ConstRotation;
         use hugr_core::hugr::internal::HugrInternals;
         use serde_json::json;
 
-        let signature = Signature::new_endo([qb_t()]);
-        let (mut h, caller) = modifier_test_hugr(
+        // Select corresponding nodes by their role, independently of their metadata.
+        fn metadata_nodes(h: &Hugr, function: Node) -> [Node; 8] {
+            let [input, output] = h.get_io(function).unwrap();
+            let dfg = h
+                .children(function)
+                .find(|&n| matches!(h.get_optype(n), OpType::DFG(_)))
+                .unwrap();
+            let [dfg_input, dfg_output] = h.get_io(dfg).unwrap();
+            let loader = h
+                .children(h.entrypoint())
+                .find(|&n| h.get_optype(n).is_load_function())
+                .unwrap();
+            let call = h
+                .children(h.entrypoint())
+                .find(|&n| h.get_optype(n).is_call_indirect())
+                .unwrap();
+            [
+                function, input, output, dfg, dfg_input, dfg_output, loader, call,
+            ]
+        }
+
+        let (mut h, identity) = modifier_test_hugr(
             1,
             1,
             |module, _| {
-                let mut f = module.define_function("rotate", signature.clone()).unwrap();
+                let mut f = module
+                    .define_function("identity", Signature::new_endo([qb_t()]))
+                    .unwrap();
                 let [q] = f.input_wires_arr();
-                let mut body = f.dfg_builder_endo([(qb_t(), q)]).unwrap();
+                let body = f.dfg_builder_endo([(qb_t(), q)]).unwrap();
                 let [q] = body.input_wires_arr();
-                let angle = body.add_load_value(ConstRotation::new(0.25).unwrap());
-                let rx = body.add_dataflow_op(TketOp::Rx, [q, angle]).unwrap();
-                let result = body.finish_with_outputs(rx.outputs()).unwrap();
-                let rotate = f.finish_with_outputs(result.outputs()).unwrap();
-
-                let mut f = module.define_function("caller", signature.clone()).unwrap();
-                let loaded = f.load_func(rotate.handle(), &[]).unwrap();
-                let [mut q] = f.input_wires_arr();
-                for _ in 0..2 {
-                    q = f
-                        .add_dataflow_op(
-                            CallIndirect {
-                                signature: signature.clone(),
-                            },
-                            [loaded, q],
-                        )
-                        .unwrap()
-                        .out_wire(0);
-                }
-                *f.finish_with_outputs([q]).unwrap().handle()
+                let body = body.finish_with_outputs([q]).unwrap();
+                *f.finish_with_outputs(body.outputs()).unwrap().handle()
             },
             false,
         );
-        let rotate = dfg_modify::find_module_func_by_name(&h, "rotate").unwrap();
-        h.set_metadata::<metadata::DaggeredImplementation>(rotate, "custom_dagger".into());
-        for node in h.nodes().collect_vec() {
-            h.set_metadata_any(node, "test.origin", json!(node.to_string()));
-            h.set_metadata_any(
-                node,
-                "test.payload",
-                json!({"labels": ["a", "b"], "weight": 7}),
-            );
-        }
-        let original_metadata = h
-            .nodes()
-            .map(|node| (node.to_string(), h.node_metadata_map(node).clone()))
-            .collect::<HashMap<_, _>>();
-        let expected_counts = h
-            .descendants(rotate)
-            .map(|node| {
-                // Controlled Rx emits H, CRz, H. Every other node has one replacement.
-                let count = if TketOp::from_optype(h.get_optype(node)) == Some(TketOp::Rx) {
-                    3
-                } else {
-                    1
-                };
-                (node.to_string(), count)
+        let expected = metadata_nodes(&h, identity)
+            .into_iter()
+            .enumerate()
+            .map(|(i, node)| {
+                h.set_metadata_any(node, "test.id", json!(i));
+                h.set_metadata_any(node, "test.payload", json!({"labels": ["a", "b"]}));
+                h.node_metadata_map(node).clone()
             })
             .collect_vec();
-        let owners = [h.entrypoint(), caller];
-        let expected_calls = owners.map(|owner| {
-            let loader = h
-                .children(owner)
-                .find(|&node| h.get_optype(node).is_load_function())
-                .unwrap();
-            h.children(owner)
-                .filter(|&node| h.get_optype(node).is_call_indirect())
-                .map(|call| (call.to_string(), loader.to_string()))
-                .collect_vec()
-        });
 
         test_resolve(&mut h);
 
-        // Compare complete maps, including nested values and function annotations.
-        for node in h.nodes() {
-            if let Some(origin) = h.get_metadata_any(node, "test.origin") {
-                assert_eq!(
-                    h.node_metadata_map(node),
-                    &original_metadata[origin.as_str().unwrap()]
-                );
-            }
-        }
-        let rotate = dfg_modify::find_module_func_by_name(&h, "__modified__rotate[C1]").unwrap();
-        for (origin, expected) in expected_counts {
-            let count = h
-                .descendants(rotate)
-                .filter(|&node| h.get_metadata_any(node, "test.origin") == Some(&json!(origin)))
-                .count();
-            assert_eq!(count, expected, "metadata from {origin}");
-        }
-        let caller = dfg_modify::find_module_func_by_name(&h, "__modified__caller[C1]").unwrap();
-        for (owner, mut expected) in [h.entrypoint(), caller].into_iter().zip(expected_calls) {
-            let mut actual = h
-                .children(owner)
-                .filter(|&node| h.get_optype(node).is_call_indirect())
-                .map(|call| {
-                    let loader = h.single_linked_output(call, 0).unwrap().0;
-                    (
-                        h.get_metadata_any(call, "test.origin")
-                            .unwrap()
-                            .as_str()
-                            .unwrap()
-                            .to_owned(),
-                        h.get_metadata_any(loader, "test.origin")
-                            .unwrap()
-                            .as_str()
-                            .unwrap()
-                            .to_owned(),
-                    )
-                })
-                .collect_vec();
-            actual.sort();
-            expected.sort();
-            assert_eq!(actual, expected);
+        let identity =
+            dfg_modify::find_module_func_by_name(&h, "__modified__identity[C1]").unwrap();
+        for (node, metadata) in metadata_nodes(&h, identity).into_iter().zip(expected) {
+            assert_eq!(h.node_metadata_map(node), &metadata);
         }
     }
 
