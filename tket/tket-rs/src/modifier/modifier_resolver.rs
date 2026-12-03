@@ -1194,6 +1194,8 @@ impl<N: HugrNode> ModifierResolver<N> {
             self.cfg_control_types(cfg.signature.output.clone()),
         );
         let mut new_cfg = CFGBuilder::new(signature)?;
+
+        // Preserve metadata on the rebuilt CFG and its automatically created exit block.
         let old_exit = h
             .children(cfg_node)
             .find(|&node| h.get_optype(node).is_exit_block())
@@ -1207,8 +1209,8 @@ impl<N: HugrNode> ModifierResolver<N> {
                 .node_metadata_map_mut(new)
                 .clone_from(h.node_metadata_map(old));
         }
-        let mut bb_map = HashMap::new();
 
+        let mut bb_map = HashMap::new();
         // Rebuild each basic block with modified body and adjusted block IO.
         for (i, old_bb) in children.iter().copied().enumerate() {
             let OpType::DataflowBlock(old_block) = h.get_optype(old_bb).clone() else {

@@ -32,6 +32,24 @@ use super::{DirWire, ModifierResolver, ModifierResolverErrors, PortExt, copy_met
 use crate::metadata;
 use hugr_core::hugr::internal::HugrMutInternals;
 
+/// Copy metadata for a dataflow container and its input/output nodes.
+fn copy_dataflow_metadata<H: HugrView>(
+    source: &H,
+    old_parent: H::Node,
+    builder: &mut impl Dataflow,
+) {
+    let old_io = source.get_io(old_parent).unwrap();
+    let new_io = builder.io();
+    for (old, new) in
+        iter::once((old_parent, builder.container_node())).chain(old_io.into_iter().zip(new_io))
+    {
+        builder
+            .hugr_mut()
+            .node_metadata_map_mut(new)
+            .clone_from(source.node_metadata_map(old));
+    }
+}
+
 impl<N: HugrNode> ModifierResolver<N> {
     /// Modifies the body of a dataflow graph.
     /// We use the topological order of the circuit.
@@ -41,17 +59,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         parent_node: N,
         new_dfg: &mut impl Dataflow,
     ) -> Result<(), ModifierResolverErrors<N>> {
-        // NICOLA: TODO: an helper for this?
-        let old_io = h.get_io(parent_node).unwrap();
-        let new_io = new_dfg.io();
-        for (old, new) in iter::once((parent_node, new_dfg.container_node()))
-            .chain(old_io.into_iter().zip(new_io))
-        {
-            new_dfg
-                .hugr_mut()
-                .node_metadata_map_mut(new)
-                .clone_from(h.node_metadata_map(old));
-        }
+        copy_dataflow_metadata(h, parent_node, new_dfg);
         let mut corresp_map = HashMap::new();
         let mut controls = self.init_control_from_input(h, parent_node, new_dfg)?;
         mem::swap(self.corresp_map(), &mut corresp_map);
@@ -894,17 +902,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         for (i, case_node) in iter {
             let tag_wire_num = conditional.sum_rows[i].len();
             let mut case_builder = builder.case_builder(i).unwrap();
-            // NICOLA: TODO: an helper for this?
-            let old_io = h.get_io(case_node).unwrap();
-            let new_io = case_builder.io();
-            for (old, new) in iter::once((case_node, case_builder.container_node()))
-                .chain(old_io.into_iter().zip(new_io))
-            {
-                case_builder
-                    .hugr_mut()
-                    .node_metadata_map_mut(new)
-                    .clone_from(h.node_metadata_map(old));
-            }
+            copy_dataflow_metadata(h, case_node, &mut case_builder);
 
             // Set the controls and corresp_map
             let mut corresp_map = HashMap::new();
