@@ -3,9 +3,36 @@ from collections.abc import Callable
 
 import pytest
 import tket_exts
+from hugr.build import Dfg
+from hugr.cli import validate
 from hugr.ops import ExtOp
 from hugr.tys import Bool, ExtType, FunctionType, Qubit
 from tket_exts.tket._util import TketExtension
+
+
+def ext_cell() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
+    ext = tket_exts.cell
+    return (
+        ext,
+        [ext.cell_t(Qubit)],
+        [
+            ext.new(Qubit),
+            ext.read(Bool),
+            ext.write(Bool),
+            ext.swap(Qubit),
+            ext.dup(Qubit),
+            ext.eq(Qubit),
+            ext.free(Qubit),
+            ext.map(Qubit, extra_inputs=[Bool], extra_outputs=[Bool, Qubit]),
+        ],
+    )
+
+
+@pytest.mark.parametrize("op", ext_cell()[2], ids=lambda op: op.op_def().name)
+def test_cell_signature(op: ExtOp) -> None:
+    graph = Dfg(*op.outer_signature().input)
+    graph.set_outputs(*graph.add_op(op, *graph.inputs()))
+    validate(graph.hugr.to_package().to_bytes())
 
 
 def ext_debug() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
@@ -245,6 +272,7 @@ def ext_argument() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
 @pytest.mark.parametrize(
     "ext_vals",
     [
+        ext_cell,
         ext_debug,
         ext_gpu,
         ext_guppy,
