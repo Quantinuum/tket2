@@ -50,7 +50,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         let control = self.control_num();
         let dagger = self.modifiers.dagger;
 
-        // No modification is needed.
+        // A recursive decomposition can reach a gate with no remaining modifiers.
         if control == 0 && !dagger {
             let new = new_fn.add_child_node(tket_op);
             let incoming = 0..new_fn.hugr().num_inputs(new);
@@ -689,6 +689,46 @@ mod test {
             Measure | MeasureFree | QAlloc | TryQAlloc | QFree | Reset => return None,
         };
         Some(p)
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
+    fn pure_power_preserves_gate_metadata() {
+        use hugr_core::{hugr::internal::HugrInternals, metadata::LocationRecord};
+
+        let mut module = ModuleBuilder::new();
+        let mut func = module
+            .define_function("flip", Signature::new_endo([qb_t()]))
+            .unwrap();
+        let x = func.add_dataflow_op(TketOp::X, func.input_wires()).unwrap();
+        func.set_child_metadata::<LocationRecord>(
+            x.node(),
+            LocationRecord {
+                kind: "location".into(),
+                line_no: 11,
+                column: 3,
+            },
+        );
+        func.set_child_metadata::<crate::metadata::PytketOpGroup>(x.node(), "flip");
+        let original = func.finish_with_outputs(x.outputs()).unwrap();
+        let mut h = module.finish_hugr().unwrap();
+        let expected = h.node_metadata_map(x.node()).clone();
+
+        let mut resolver = ModifierResolver::new();
+        resolver.modifiers.exponent_inputs = vec![(original.node(), IncomingPort::from(0))];
+        let powered = resolver.modify_fn(&mut h, original.node()).unwrap();
+        h.validate().unwrap();
+
+        let power_loop = h
+            .descendants(powered)
+            .find(|&n| h.get_optype(n).is_tail_loop())
+            .unwrap();
+        let [copied_x] = h
+            .descendants(power_loop)
+            .filter(|&n| TketOp::from_optype(h.get_optype(n)) == Some(TketOp::X))
+            .collect_array()
+            .expect("expected one X gate inside the power loop");
+        assert_eq!(h.node_metadata_map(copied_x), &expected);
     }
 
     #[test]

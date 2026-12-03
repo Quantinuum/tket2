@@ -1146,6 +1146,11 @@ impl<N: HugrNode> ModifierResolver<N> {
         }
 
         if let Some(tket_op) = TketOp::from_optype(optype) {
+            if self.control_num() == 0 && !self.modifiers().dagger {
+                // No control, no dagger, just add node. We skip modify_tket_op to preserve metadata.
+                self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
+                return Ok(());
+            }
             let is_state_order_target = optype.other_input_port().is_some_and(|port| {
                 optype.port_kind(port) == Some(EdgeKind::StateOrder)
                     && h.single_linked_output(op_node, port).is_some()
@@ -1920,6 +1925,10 @@ mod tests {
         h.set_metadata::<metadata::DaggeredImplementation>(identity, "unused_dagger".into());
         h.set_metadata::<metadata::ControlledImplementations>(identity, vec![]);
         h.set_metadata::<metadata::CtrlDaggeredImplementations>(identity, vec![]);
+
+        // Adding a control invalidates the original one-qubit hint under either name.
+        h.set_metadata::<metadata::ExpectedQubitsHint>(identity, 1);
+        h.set_metadata_any(identity, "tket.hint.max_qubits", json!(1));
 
         test_resolve(&mut h);
 

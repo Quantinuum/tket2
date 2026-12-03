@@ -45,16 +45,23 @@ fn copy_dataflow_metadata<H: HugrView>(
     source: &H,
     old_parent: H::Node,
     builder: &mut impl Dataflow,
+    control_count: usize,
 ) {
     let old_io = source.get_io(old_parent).unwrap();
     let new_io = builder.io();
-    for (old, new) in
-        iter::once((old_parent, builder.container_node())).chain(old_io.into_iter().zip(new_io))
-    {
+    let new_parent = builder.container_node();
+    for (old, new) in iter::once((old_parent, new_parent)).chain(old_io.into_iter().zip(new_io)) {
         builder
             .hugr_mut()
             .node_metadata_map_mut(new)
             .clone_from(source.node_metadata_map(old));
+    }
+    // pytket assigns register names in input order. Adding controls can give a
+    // target's name to a control, so let the exporter generate fresh names.
+    if control_count > 0 {
+        builder
+            .hugr_mut()
+            .remove_metadata::<metadata::PytketQubitRegisterNames>(new_parent);
     }
 }
 
@@ -67,7 +74,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         parent_node: N,
         new_dfg: &mut impl Dataflow,
     ) -> Result<(), ModifierResolverErrors<N>> {
-        copy_dataflow_metadata(h, parent_node, new_dfg);
+        copy_dataflow_metadata(h, parent_node, new_dfg, self.control_num());
         let mut corresp_map = HashMap::new();
         let mut controls = self.init_control_from_input(h, parent_node, new_dfg)?;
         mem::swap(self.corresp_map(), &mut corresp_map);
@@ -652,10 +659,10 @@ impl<N: HugrNode> ModifierResolver<N> {
             new_fn.hugr().get_optype(local_function_node).clone(),
         );
 
-        // Preserve metadata except custom implementation registrations, which may be invalid for the modified function.
         let metadata = h
             .node_metadata_map(func)
             .iter()
+            // Custom implementation registrations belong to the original function.
             .filter(|(key, _)| {
                 ![
                     metadata::DaggeredImplementation::KEY,
@@ -663,6 +670,13 @@ impl<N: HugrNode> ModifierResolver<N> {
                     metadata::CtrlDaggeredImplementations::KEY,
                 ]
                 .contains(&key.as_str())
+            })
+            // Adding controls changes both the qubit count and the input register layout.
+            .filter(|(key, _)| {
+                self.control_num() == 0
+                    || (key.as_str() != metadata::PytketQubitRegisterNames::KEY
+                        && key.as_str() != metadata::ExpectedQubitsHint::KEY
+                        && !metadata::ExpectedQubitsHint::ALIASES.contains(&key.as_str()))
             })
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
@@ -1092,7 +1106,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         for (i, case_node) in iter {
             let tag_wire_num = conditional.sum_rows[i].len();
             let mut case_builder = builder.case_builder(i).unwrap();
-            copy_dataflow_metadata(h, case_node, &mut case_builder);
+            copy_dataflow_metadata(h, case_node, &mut case_builder, offset);
 
             // Set the controls and corresp_map
             let mut corresp_map = HashMap::new();
@@ -1454,6 +1468,49 @@ mod test {
         }
         .out_wire(0);
         *func.finish_with_outputs(inputs).unwrap().handle()
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
+    fn controlled_regions_invalidate_pytket_qubit_registers() {
+        use crate::serialize::pytket::TKETDecode;
+        use tket_json_rs::{circuit_json::SerialCircuit, register::ElementId};
+
+        let h = resolved_modifier_test_hugr(
+            1,
+            1,
+            |module, _| {
+                let mut f = module
+                    .define_function("flip", Signature::new_endo([qb_t()]))
+                    .unwrap();
+                let registers = vec![ElementId("target".into(), vec![0]).into()];
+                f.set_metadata::<metadata::PytketQubitRegisterNames>(registers.clone());
+                let [q] = f.input_wires_arr();
+                let mut body = f.dfg_builder_endo([(qb_t(), q)]).unwrap();
+                body.set_metadata::<metadata::PytketQubitRegisterNames>(registers);
+                let [q] = body.input_wires_arr();
+                let x = body.add_dataflow_op(TketOp::X, [q]).unwrap();
+                let body = body.finish_with_outputs(x.outputs()).unwrap();
+                *f.finish_with_outputs(body.outputs()).unwrap().handle()
+            },
+            false,
+        );
+
+        let flip = super::find_module_func_by_name(&h, "__modified__flip[C1]").unwrap();
+        let body = h
+            .children(flip)
+            .find(|&n| h.get_optype(n).is_dfg())
+            .unwrap();
+        for region in [flip, body] {
+            assert!(
+                h.get_metadata::<metadata::PytketQubitRegisterNames>(region)
+                    .is_none()
+            );
+        }
+        let circuit = SerialCircuit::encode(&h.with_entrypoint(body), Default::default()).unwrap();
+        let cx = circuit.commands.iter().exactly_one().unwrap();
+        assert_eq!(cx.op.op_type, tket_json_rs::OpType::CX);
+        assert_eq!(cx.args, [0, 1].map(|i| ElementId("q".into(), vec![i])));
     }
 
     #[test]
