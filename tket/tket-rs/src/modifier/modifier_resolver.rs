@@ -123,17 +123,14 @@ use crate::{TketOp, extension::global_phase::GlobalPhase, modifier::Modifier};
 
 use hugr::{
     HugrView, IncomingPort, Node, OutgoingPort, Port, PortIndex, Wire,
-    builder::{BuildHandle, CFGBuilder, Container, Dataflow, SubContainer},
+    builder::{CFGBuilder, Container, Dataflow, SubContainer},
     core::HugrNode,
     extension::{
         prelude::{MakeTuple, UnpackTuple, qb_t},
         simple_op::MakeExtensionOp,
     },
     hugr::{NodeMetadataMap, hugrmut::HugrMut},
-    ops::{
-        CFG, OpTrait, OpType, Value,
-        handle::{DataflowOpID, NodeHandle},
-    },
+    ops::{CFG, OpTrait, OpType, handle::NodeHandle},
     std_extensions::collections::array::array_type,
     types::{EdgeKind, FuncTypeBase, Signature, Type},
 };
@@ -628,13 +625,8 @@ impl<N: HugrNode> ModifierResolver<N> {
     }
 
     /// Add a node to the builder, plugging the control qubits to the first n-inputs and outputs.
-    fn add_node_control(
-        &mut self,
-        new_dfg: &mut impl Container,
-        op: impl Into<OpType>,
-        metadata: &NodeMetadataMap,
-    ) -> Node {
-        let node = add_node_with_metadata(new_dfg, op, metadata);
+    fn add_node_control(&mut self, new_dfg: &mut impl Container, op: impl Into<OpType>) -> Node {
+        let node = new_dfg.add_child_node(op);
         for (i, ctrl) in self.controls().iter_mut().enumerate() {
             new_dfg
                 .hugr_mut()
@@ -1074,36 +1066,17 @@ impl<N: HugrNode> ModifierResolver<N> {
             ));
         }
 
-        let tket_op = TketOp::from_optype(optype);
-        let global_phase = GlobalPhase::from_optype(optype).is_some();
-        if (tket_op.is_some() || global_phase) && self.control_num() == 0 && !self.modifiers.dagger
-        {
-            self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
-            return Ok(());
-        }
-        if let Some(tket_op) = tket_op {
+        if let Some(tket_op) = TketOp::from_optype(optype) {
             let is_state_order_target = optype.other_input_port().is_some_and(|port| {
                 optype.port_kind(port) == Some(EdgeKind::StateOrder)
                     && h.single_linked_output(op_node, port).is_some()
             });
             self.with_state_order_edges(is_state_order_target, |this| {
-                let pv = this.modify_tket_op(
-                    op_node,
-                    tket_op,
-                    new_dfg,
-                    &mut vec![],
-                    h.node_metadata_map(op_node),
-                )?;
+                let pv = this.modify_tket_op(op_node, tket_op, new_dfg, &mut vec![])?;
                 this.add_edge_from_pv(h, op_node, pv)
             })
-        } else if global_phase {
-            let inputs = self.modify_global_phase(
-                op_node,
-                true,
-                new_dfg,
-                &mut vec![],
-                h.node_metadata_map(op_node),
-            )?;
+        } else if GlobalPhase::from_optype(optype).is_some() {
+            let inputs = self.modify_global_phase(op_node, true, new_dfg, &mut vec![])?;
             self.corresp_map().insert(
                 (op_node, IncomingPort::from(0)).into(),
                 inputs.into_iter().map(Into::into).collect(),
@@ -1333,41 +1306,6 @@ fn add_node_with_metadata(
             .clone_from(metadata);
     }
     node
-}
-
-/// Add and wire an operation, preserving the source operation's metadata.
-fn add_dataflow_op_with_metadata(
-    builder: &mut impl Dataflow,
-    op: impl Into<OpType>,
-    inputs: impl IntoIterator<Item = Wire>,
-    metadata: &NodeMetadataMap,
-) -> Result<BuildHandle<DataflowOpID>, BuildError> {
-    let handle = builder.add_dataflow_op(op, inputs)?;
-    if !metadata.is_empty() {
-        builder
-            .hugr_mut()
-            .node_metadata_map_mut(handle.node())
-            .clone_from(metadata);
-    }
-    Ok(handle)
-}
-
-/// Preserve metadata on both the constant and the node that loads it.
-fn add_load_value_with_metadata(
-    builder: &mut impl Dataflow,
-    value: impl Into<Value>,
-    metadata: &NodeMetadataMap,
-) -> Wire {
-    let value: Value = value.into();
-    let constant = add_node_with_metadata(builder, hugr::ops::Const::from(value), metadata);
-    let loaded = builder.load_const(&constant.into());
-    if !metadata.is_empty() {
-        builder
-            .hugr_mut()
-            .node_metadata_map_mut(loaded.node())
-            .clone_from(metadata);
-    }
-    loaded
 }
 
 /// Copy all metadata when replacing a node in the same HUGR.

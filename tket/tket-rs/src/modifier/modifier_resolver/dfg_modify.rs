@@ -41,6 +41,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         parent_node: N,
         new_dfg: &mut impl Dataflow,
     ) -> Result<(), ModifierResolverErrors<N>> {
+        // NICOLA: TODO: an helper for this?
         let old_io = h.get_io(parent_node).unwrap();
         let new_io = new_dfg.io();
         for (old, new) in iter::once((parent_node, new_dfg.container_node()))
@@ -479,7 +480,6 @@ impl<N: HugrNode> ModifierResolver<N> {
         // the function was modified without using the custom implementation.
         self.modify_signature(adapter_signature.body_mut(), false);
         let adapter_func = self.build_custom_adapter(h, &spec, adapter_signature, custom_func)?;
-        copy_metadata(h, original_func, adapter_func);
 
         // cache the adapter for future use
         self.custom_adapters.insert(cache_key, adapter_func);
@@ -894,6 +894,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         for (i, case_node) in iter {
             let tag_wire_num = conditional.sum_rows[i].len();
             let mut case_builder = builder.case_builder(i).unwrap();
+            // NICOLA: TODO: an helper for this?
             let old_io = h.get_io(case_node).unwrap();
             let new_io = case_builder.io();
             for (old, new) in iter::once((case_node, case_builder.container_node()))

@@ -14,6 +14,7 @@ use crate::extension::modifier::Modifier;
 use hugr_core::hugr::internal::HugrMutInternals;
 
 /// Add a replacement node preserving metadata;
+// NICOLA: redundant wiht add_node_with_metadata, copy_metadata?
 fn add_replacement<H: HugrView>(
     source: &H,
     old: H::Node,

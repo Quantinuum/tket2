@@ -3,7 +3,7 @@ use hugr::{
     IncomingPort, Node, Wire,
     builder::Dataflow,
     core::HugrNode,
-    hugr::{NodeMetadataMap, hugrmut::HugrMut},
+    hugr::hugrmut::HugrMut,
     ops::{OpType, handle::NodeHandle},
     std_extensions::arithmetic::{float_ops::FloatOps, float_types::ConstF64},
 };
@@ -13,8 +13,6 @@ use crate::{
     extension::{global_phase::GlobalPhase, rotation::RotationOp},
     modifier::modifier_resolver::{ModifierResolver, ModifierResolverErrors, connect},
 };
-
-use super::{add_dataflow_op_with_metadata, add_load_value_with_metadata, add_node_with_metadata};
 
 impl<N: HugrNode> ModifierResolver<N> {
     /// Modify a global phase operation.
@@ -33,37 +31,26 @@ impl<N: HugrNode> ModifierResolver<N> {
         map_order_ports: bool,
         new_fn: &mut impl Dataflow,
         ancilla: &mut Vec<Wire<Node>>,
-        metadata: &NodeMetadataMap,
     ) -> Result<Vec<(Node, IncomingPort)>, ModifierResolverErrors<N>> {
         let phase_op = OpType::from(GlobalPhase);
         match (self.modifiers.dagger, self.control_num()) {
             (false, 0) => {
-                let node = add_node_with_metadata(new_fn, GlobalPhase, metadata);
+                let node = new_fn.add_child_node(GlobalPhase);
                 if map_order_ports {
                     self.wire_state_order(n, &phase_op, node, &phase_op)?;
                 }
                 Ok(vec![(node, IncomingPort::from(0))])
             }
             (true, 0) => {
-                let halfturn = add_node_with_metadata(new_fn, RotationOp::to_halfturns, metadata);
+                let halfturn = new_fn.add_child_node(RotationOp::to_halfturns);
                 let angle_float = Wire::new(halfturn, 0);
-                let neg_angle_float = add_dataflow_op_with_metadata(
-                    new_fn,
-                    FloatOps::fneg,
-                    vec![angle_float],
-                    metadata,
-                )
-                .map(|out| out.out_wire(0))?;
-                let angle = add_dataflow_op_with_metadata(
-                    new_fn,
-                    RotationOp::from_halfturns_unchecked,
-                    vec![neg_angle_float],
-                    metadata,
-                )
-                .map(|out| out.out_wire(0))?;
-                let phase =
-                    add_dataflow_op_with_metadata(new_fn, GlobalPhase, vec![angle], metadata)?
-                        .node();
+                let neg_angle_float = new_fn
+                    .add_dataflow_op(FloatOps::fneg, vec![angle_float])
+                    .map(|out| out.out_wire(0))?;
+                let angle = new_fn
+                    .add_dataflow_op(RotationOp::from_halfturns_unchecked, vec![neg_angle_float])
+                    .map(|out| out.out_wire(0))?;
+                let phase = new_fn.add_dataflow_op(GlobalPhase, vec![angle])?.node();
                 if map_order_ports {
                     self.wire_state_order(n, &phase_op, phase, &phase_op)?;
                 }
@@ -73,34 +60,22 @@ impl<N: HugrNode> ModifierResolver<N> {
             (dagger, _) => {
                 self.modifiers.dagger = false;
 
-                let halfturn = add_node_with_metadata(new_fn, RotationOp::to_halfturns, metadata);
+                let halfturn = new_fn.add_child_node(RotationOp::to_halfturns);
                 let angle_float = Wire::new(halfturn, 0);
 
-                let half = add_load_value_with_metadata(
-                    new_fn,
-                    ConstF64::new(if dagger { -0.5 } else { 0.5 }),
-                    metadata,
-                );
-                let half_angle_float = add_dataflow_op_with_metadata(
-                    new_fn,
-                    FloatOps::fmul,
-                    vec![angle_float, half],
-                    metadata,
-                )
-                .map(|out| out.out_wire(0))?;
-                let angle_half = add_dataflow_op_with_metadata(
-                    new_fn,
-                    RotationOp::from_halfturns_unchecked,
-                    vec![half_angle_float],
-                    metadata,
-                )
-                .map(|out| out.out_wire(0))?;
+                let half = new_fn.add_load_value(ConstF64::new(if dagger { -0.5 } else { 0.5 }));
+                let half_angle_float = new_fn
+                    .add_dataflow_op(FloatOps::fmul, vec![angle_float, half])
+                    .map(|out| out.out_wire(0))?;
+                let angle_half = new_fn
+                    .add_dataflow_op(RotationOp::from_halfturns_unchecked, vec![half_angle_float])
+                    .map(|out| out.out_wire(0))?;
 
                 let mut c = self.pop_control().unwrap();
 
                 // C^nPhase(cs, θ/2)
                 let c_phase = self.with_ancilla(&mut c, ancilla, |this, ancilla| {
-                    this.modify_global_phase(n, map_order_ports, new_fn, ancilla, metadata)
+                    this.modify_global_phase(n, map_order_ports, new_fn, ancilla)
                 })?;
                 for (node, port) in c_phase {
                     new_fn
@@ -109,27 +84,22 @@ impl<N: HugrNode> ModifierResolver<N> {
                 }
 
                 // C^nRz(cs, c, θ)
-                let c_rz = self.modify_tket_op(n, TketOp::Rz, new_fn, ancilla, metadata)?;
+                let c_rz = self.modify_tket_op(n, TketOp::Rz, new_fn, ancilla)?;
                 connect(new_fn, &c_rz.incoming[0], &c.into())?;
                 c = c_rz.outgoing[0].try_into().unwrap();
 
                 let mut result = vec![(halfturn, IncomingPort::from(0))];
 
                 if dagger {
-                    let neg_angle_float = add_dataflow_op_with_metadata(
-                        new_fn,
-                        FloatOps::fneg,
-                        vec![angle_float],
-                        metadata,
-                    )
-                    .map(|out| out.out_wire(0))?;
-                    let angle = add_dataflow_op_with_metadata(
-                        new_fn,
-                        RotationOp::from_halfturns_unchecked,
-                        vec![neg_angle_float],
-                        metadata,
-                    )
-                    .map(|out| out.out_wire(0))?;
+                    let neg_angle_float = new_fn
+                        .add_dataflow_op(FloatOps::fneg, vec![angle_float])
+                        .map(|out| out.out_wire(0))?;
+                    let angle = new_fn
+                        .add_dataflow_op(
+                            RotationOp::from_halfturns_unchecked,
+                            vec![neg_angle_float],
+                        )
+                        .map(|out| out.out_wire(0))?;
                     connect(new_fn, &c_rz.incoming[1], &angle.into())?;
                 } else {
                     let in_wire = c_rz.incoming[1].try_into().unwrap();
