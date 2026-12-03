@@ -750,9 +750,9 @@ impl<N: HugrNode> ModifierResolver<N> {
         let power_input_offset = new_call_op.signature.input_count() + 1 - exponent_wires.len();
         // Insert the new loader and call nodes. With no exponents, the new call is equal to the original one.
         let new_load_node = hugr.add_node_before(indirect_call_node, load_op);
-        copy_metadata(hugr, load_node, new_load_node);
+        copy_all_metadata(hugr, load_node, new_load_node);
         let new_call_node = hugr.add_node_before(indirect_call_node, new_call_op);
-        copy_metadata(hugr, indirect_call_node, new_call_node);
+        copy_all_metadata(hugr, indirect_call_node, new_call_node);
         hugr.connect(modified_fn, 0, new_load_node, 0);
         hugr.connect(new_load_node, 0, new_call_node, 0);
 
@@ -1390,7 +1390,7 @@ fn add_node_with_metadata(
 }
 
 /// Copy all metadata when replacing a node in the same HUGR.
-fn copy_metadata<H: HugrMut>(h: &mut H, source: H::Node, replacement: H::Node) {
+fn copy_all_metadata<H: HugrMut>(h: &mut H, source: H::Node, replacement: H::Node) {
     let metadata = h.node_metadata_map(source).clone();
     if !metadata.is_empty() {
         *h.node_metadata_map_mut(replacement) = metadata;
@@ -1915,6 +1915,11 @@ mod tests {
                 h.node_metadata_map(node).clone()
             })
             .collect_vec();
+
+        // These registrations must not be inherited by the generated function.
+        h.set_metadata::<metadata::DaggeredImplementation>(identity, "unused_dagger".into());
+        h.set_metadata::<metadata::ControlledImplementations>(identity, vec![]);
+        h.set_metadata::<metadata::CtrlDaggeredImplementations>(identity, vec![]);
 
         test_resolve(&mut h);
 

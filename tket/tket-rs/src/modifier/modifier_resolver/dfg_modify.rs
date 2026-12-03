@@ -13,6 +13,7 @@ use hugr::{
     core::HugrNode,
     extension::{prelude::qb_t, simple_op::MakeExtensionOp},
     hugr::hugrmut::HugrMut,
+    metadata::Metadata,
     ops::{
         Call, Conditional, DFG, DataflowBlock, DataflowOpTrait, OpType, TailLoop,
         handle::NodeHandle,
@@ -34,7 +35,7 @@ use petgraph::visit::{Topo, Walker};
 
 use crate::extension::{global_phase::GlobalPhase, modifier::Modifier};
 
-use super::{DirWire, IsPowerLoop, ModifierResolver, ModifierResolverErrors, copy_metadata};
+use super::{DirWire, IsPowerLoop, ModifierResolver, ModifierResolverErrors};
 
 use crate::metadata;
 use hugr_core::hugr::internal::HugrMutInternals;
@@ -650,7 +651,22 @@ impl<N: HugrNode> ModifierResolver<N> {
             h.module_root(),
             new_fn.hugr().get_optype(local_function_node).clone(),
         );
-        copy_metadata(h, func, new_function_node);
+
+        // Preserve metadata except custom implementation registrations, which may be invalid for the modified function.
+        let metadata = h
+            .node_metadata_map(func)
+            .iter()
+            .filter(|(key, _)| {
+                ![
+                    metadata::DaggeredImplementation::KEY,
+                    metadata::ControlledImplementations::KEY,
+                    metadata::CtrlDaggeredImplementations::KEY,
+                ]
+                .contains(&key.as_str())
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        *h.node_metadata_map_mut(new_function_node) = metadata;
         self.modified_impls.insert(cache_key, new_function_node);
 
         let maybe_exponent_wire = self.multiply_exponent_inputs(&mut new_fn)?;
