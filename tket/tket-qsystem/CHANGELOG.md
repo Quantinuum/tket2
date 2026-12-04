@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [0.30.2](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.30.1...tket-qsystem-v0.30.2) - 2026-12-04
+
+### New Features
+
+- Preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
 ## [0.30.1](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.30.0...tket-qsystem-v0.30.1) - 2026-11-24
 
 ### Bug Fixes

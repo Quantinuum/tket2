@@ -1,6 +1,20 @@
 # Changelog
 
 
+## [0.23.2](https://github.com/Quantinuum/tket2/compare/tket-v0.23.1...tket-v0.23.2) - 2026-12-04
+
+### Bug Fixes
+
+- added support for SetBits and generalised BarrierContent struct ([#2125](https://github.com/Quantinuum/tket2/pull/2125))
+- skip regions with no qubits in PauliGraphResynthesis ([#2198](https://github.com/Quantinuum/tket2/pull/2198))
+
+### New Features
+
+- Add a migration crate ([#2066](https://github.com/Quantinuum/tket2/pull/2066))
+- Add the `tket.cell` extension ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+- LLVM lowering for `tket.cell` operations ([#2191](https://github.com/Quantinuum/tket2/pull/2191))
+- Preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
 ## [0.23.1](https://github.com/Quantinuum/tket2/compare/tket-v0.23.0...tket-v0.23.1) - 2026-11-24
 
 This release adds support for the `power` modifier, improves global phase handling
