@@ -362,6 +362,7 @@ pub struct ReplaceTypes {
         HashMap<ParametricType, (Arc<dyn Fn(&[TypeArg]) -> Option<Type>>, ReplacementOptions)>,
     linearize: DelegatingLinearizer,
     match_op_versions: bool,
+    match_type_versions: bool,
     op_map: HashMap<OpHashWrapper, (NodeTemplate, ReplacementOptions)>,
     generated_ops: IndexSet<OpHashWrapper>,
     param_ops: HashMap<
@@ -413,7 +414,7 @@ fn bind_template_params(builder: &mut impl Container, params: &[TypeParam]) {
 
 impl Default for ReplaceTypes {
     fn default() -> Self {
-        Self::new_with_op_version_matching(false)
+        Self::new_with_version_matching(false)
     }
 }
 
@@ -424,7 +425,10 @@ impl TypeTransformer for ReplaceTypes {
         let mut ty_and_opts = None;
         if let Some(res) = self.type_map.get(ct) {
             ty_and_opts = Some(res.clone())
-        } else if let Some((dest_fn, opts)) = self.param_types.get(&ct.into()) {
+        } else if let Some((dest_fn, opts)) = self
+            .param_types
+            .get(&ParametricType::from_type(ct, self.match_type_versions))
+        {
             // `ct` has not had args transformed
             let mut nargs = ct.args().to_vec();
             // We don't care if `nargs` are changed, we're just calling `dest_fn`
@@ -459,15 +463,45 @@ pub enum ReplaceTypesError {
 }
 
 impl ReplaceTypes {
+    /// Creates a pass with the default handlers and configures extension-version matching.
+    ///
+    /// When `match_versions` is true, operation replacements and parameterized type
+    /// and constant handlers require the source extension version to match.
+    /// When false, they match across extension versions, as in [`Self::default`].
+    /// Use [`Self::new_with_op_version_matching`] or [`Self::new_with_type_version_matching`]
+    /// to enable version matching for only one kind of handler.
+    #[must_use]
+    pub fn new_with_version_matching(match_versions: bool) -> Self {
+        Self::with_version_matching(match_versions, match_versions)
+    }
+
     /// Creates a pass with the default handlers and configures how operation replacements match.
     ///
     /// By default, operations with the same qualified name match across extension versions.
     /// Set `match_op_versions` to `true` to require the source extension version to match
     /// for both concrete and parameterized operation replacements.
+    /// Parameterized type and constant handlers continue matching across versions.
+    /// Use [`Self::new_with_version_matching`] to configure their version matching too.
     #[must_use]
     pub fn new_with_op_version_matching(match_op_versions: bool) -> Self {
+        Self::with_version_matching(match_op_versions, false)
+    }
+
+    /// Creates a pass with the default handlers and configures how parameterized
+    /// type and constant handlers match extension versions.
+    ///
+    /// Set `match_type_versions` to `true` to require the source extension version
+    /// to match. Operations continue matching across versions.
+    /// Use [`Self::new_with_version_matching`] to configure both kinds of matching.
+    #[must_use]
+    pub fn new_with_type_version_matching(match_type_versions: bool) -> Self {
+        Self::with_version_matching(false, match_type_versions)
+    }
+
+    fn with_version_matching(match_op_versions: bool, match_type_versions: bool) -> Self {
         let mut res = Self {
             match_op_versions,
+            match_type_versions,
             linearize: DelegatingLinearizer::default(),
             meta_policy: MetadataPropagationPolicy::default(),
             ..Self::new_empty()
@@ -487,6 +521,7 @@ impl ReplaceTypes {
             param_types: Default::default(),
             linearize: DelegatingLinearizer::new_empty(),
             match_op_versions: false,
+            match_type_versions: false,
             op_map: Default::default(),
             generated_ops: Default::default(),
             param_ops: Default::default(),
@@ -571,7 +606,7 @@ impl ReplaceTypes {
         //                                Fn(&Linearizer) -> NodeTemplate, // copy
         //                                Fn(&Linearizer) -> NodeTemplate)` // discard
         self.param_types.insert(
-            src.into(),
+            ParametricType::new(src, self.match_type_versions),
             (Arc::new(dest_fn), ReplacementOptions::recursive()),
         );
     }
@@ -752,7 +787,10 @@ impl ReplaceTypes {
         const_fn: impl Fn(&OpaqueValue, &ReplaceTypes) -> Result<Option<Value>, ReplaceTypesError>
         + 'static,
     ) {
-        self.param_consts.insert(src_ty.into(), Arc::new(const_fn));
+        self.param_consts.insert(
+            ParametricType::new(src_ty, self.match_type_versions),
+            Arc::new(const_fn),
+        );
     }
 
     /// Set the regions of the Hugr to which this pass should be applied.
@@ -923,7 +961,7 @@ impl ReplaceTypes {
                             Some(const_fn) => Some(const_fn(e, self)),
                             None => self
                                 .param_consts
-                                .get(&exty.into())
+                                .get(&ParametricType::from_type(exty, self.match_type_versions))
                                 .and_then(|const_fn| const_fn(e, self).transpose()),
                         });
                 if let Some(new_const) = new_const {
@@ -1015,17 +1053,39 @@ impl OpHashWrapper {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ParametricType(ExtensionId, String);
+struct ParametricType(ExtensionId, String, Option<Version>);
+
+impl ParametricType {
+    fn new(value: &TypeDef, match_version: bool) -> Self {
+        Self(
+            value.extension_id().clone(),
+            value.name().to_string(),
+            match_version.then(|| value.extension_version()),
+        )
+    }
+
+    fn from_type(value: &CustomType, match_version: bool) -> Self {
+        Self(
+            value.extension().clone(),
+            value.name().to_string(),
+            if match_version {
+                value.extension_version().cloned()
+            } else {
+                None
+            },
+        )
+    }
+}
 
 impl From<&TypeDef> for ParametricType {
     fn from(value: &TypeDef) -> Self {
-        Self(value.extension_id().clone(), value.name().to_string())
+        Self::new(value, false)
     }
 }
 
 impl From<&CustomType> for ParametricType {
     fn from(value: &CustomType) -> Self {
-        Self(value.extension().clone(), value.name().to_string())
+        Self::from_type(value, false)
     }
 }
 
@@ -1061,7 +1121,9 @@ pub(super) mod test {
     use hugr_core::extension::{TypeDefBound, Version, simple_op::MakeExtensionOp};
     use hugr_core::hugr::{IdentList, ValidationError, hugrmut::HugrMut};
     use hugr_core::ops::constant::{CustomConst, OpaqueValue};
-    use hugr_core::ops::{ExtensionOp, OpTrait, OpType, Tag, Value, handle::NodeHandle};
+    use hugr_core::ops::{
+        DataflowOpTrait, ExtensionOp, OpTrait, OpType, Tag, Value, handle::NodeHandle,
+    };
     use hugr_core::std_extensions::arithmetic::conversions::ConvertOpDef;
     use hugr_core::std_extensions::arithmetic::int_types::{ConstInt, INT_TYPES};
     use hugr_core::std_extensions::collections::array::{

@@ -15,10 +15,11 @@ use crate::extension_loading::{get_extension, get_extension_op_by_name};
 use crate::hugr_migration::Migration;
 use crate::update_maps::{
     ConstMapping, OpMapping, OpReplacementTemplate, SimpleTemplate, TypeMapping,
+    TypeReplacementTemplate,
 };
 use tket::passes::replace_types::NodeTemplate;
 
-/// Bundled TKET quantum and boolean migration rules.
+/// Bundled TKET quantum, boolean, and futures migration rules.
 pub(crate) static DEFAULT_MIGRATION: LazyLock<Migration> = LazyLock::new(Migration::default);
 
 impl Default for Migration {
@@ -26,10 +27,49 @@ impl Default for Migration {
         let mut migration = Migration::new();
         migration.add_op_mapping(get_tket_quantum_op_map());
         migration.add_op_mapping(get_bool_op_map());
+        migration.add_op_mapping(get_futures_op_map());
         migration.add_type_mapping(get_bool_type_map());
+        migration.add_type_mapping(get_futures_type_map());
         migration.add_const_mapping(get_bool_const_map());
         migration
     }
+}
+
+/// Maps `tket.futures@0.2.0` operations to their namesakes in `0.3.0`.
+/// The new definitions enforce the copyable payload bound for `Dup` and `Free`.
+fn get_futures_op_map() -> OpMapping {
+    let old = get_extension("tket.futures", &Version::new(0, 2, 0)).unwrap();
+    let new = get_extension("tket.futures", &Version::new(0, 3, 0)).unwrap();
+    let mut mapping = OpMapping::new("tket.futures".into(), Version::new(0, 2, 0));
+    for (name, _) in old.operations() {
+        mapping.insert(
+            name.as_str(),
+            OpReplacementTemplate::Parametrized(Arc::new(move |args, _rt| {
+                let op = new.instantiate_extension_op(name, args)?;
+                Ok(Some(NodeTemplate::SingleOp(op.into())))
+            })),
+        );
+    }
+    mapping
+}
+
+/// Preserves the payload while upgrading `Future<T>` to extension version `0.3.0`.
+fn get_futures_type_map() -> TypeMapping {
+    let new = get_extension("tket.futures", &Version::new(0, 3, 0)).unwrap();
+    let future = new.get_type("Future").unwrap();
+    let mut mapping = TypeMapping::new("tket.futures".into(), Version::new(0, 2, 0));
+    mapping.insert(
+        "Future",
+        TypeReplacementTemplate::Parametrized(Arc::new(move |args| {
+            Some(
+                future
+                    .instantiate(args.to_vec())
+                    .expect("Future accepts any payload type")
+                    .into(),
+            )
+        })),
+    );
+    mapping
 }
 
 /// Maps each `tket.quantum@0.2.1` operation to its namesake in `tket.quantum@0.3.0`.
@@ -148,7 +188,7 @@ fn get_bool_op_map() -> OpMapping {
 /// Maps `tket.bool@0.2.0::bool` to the type returned by [`bool_t`].
 fn get_bool_type_map() -> TypeMapping {
     let mut mapping = TypeMapping::new("tket.bool".into(), Version::new(0, 2, 0));
-    mapping.insert("bool", bool_t());
+    mapping.insert("bool", TypeReplacementTemplate::Simple(bool_t()));
     mapping
 }
 
