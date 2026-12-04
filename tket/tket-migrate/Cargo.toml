@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = { workspace = true }
 rust-version = { workspace = true }
 license = { workspace = true }
+readme = "README.md"
 homepage = { workspace = true }
 repository = { workspace = true }
 description = "Migrate HUGR extension operations and types between versions"
