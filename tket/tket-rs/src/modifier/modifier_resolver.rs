@@ -1145,12 +1145,18 @@ impl<N: HugrNode> ModifierResolver<N> {
             ));
         }
 
-        if let Some(tket_op) = TketOp::from_optype(optype) {
-            if self.control_num() == 0 && !self.modifiers().dagger {
-                // No control, no dagger, just add node. We skip modify_tket_op to preserve metadata.
-                self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
-                return Ok(());
-            }
+        let tket_op = TketOp::from_optype(optype);
+        let is_global_phase = tket_op.is_none() && GlobalPhase::from_optype(optype).is_some();
+        // If no modification needed, just add the node.
+        if self.control_num() == 0
+            && !self.modifiers().dagger
+            && (tket_op.is_some() || is_global_phase)
+        {
+            self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
+            return Ok(());
+        }
+
+        if let Some(tket_op) = tket_op {
             let is_state_order_target = optype.other_input_port().is_some_and(|port| {
                 optype.port_kind(port) == Some(EdgeKind::StateOrder)
                     && h.single_linked_output(op_node, port).is_some()
@@ -1159,7 +1165,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 let pv = this.modify_tket_op(op_node, tket_op, new_dfg, &mut vec![])?;
                 this.add_edge_from_pv(h, op_node, pv)
             })
-        } else if GlobalPhase::from_optype(optype).is_some() {
+        } else if is_global_phase {
             let inputs = self.modify_global_phase(op_node, true, new_dfg, &mut vec![])?;
             self.corresp_map().insert(
                 (op_node, IncomingPort::from(0)).into(),
@@ -1935,7 +1941,15 @@ mod tests {
         let identity =
             dfg_modify::find_module_func_by_name(&h, "__modified__identity[C1]").unwrap();
         for (node, metadata) in metadata_nodes(&h, identity).into_iter().zip(expected) {
-            assert_eq!(h.node_metadata_map(node), &metadata);
+            let actual = h.node_metadata_map(node);
+            if matches!(h.get_optype(node), OpType::Input(_) | OpType::Output(_)) {
+                assert!(
+                    actual.is_empty(),
+                    "rebuilt I/O node {node:?} retained metadata"
+                );
+            } else {
+                assert_eq!(actual, &metadata);
+            }
         }
     }
 

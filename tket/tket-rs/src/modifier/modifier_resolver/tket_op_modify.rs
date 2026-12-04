@@ -50,7 +50,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         let control = self.control_num();
         let dagger = self.modifiers.dagger;
 
-        // A recursive decomposition can reach a gate with no remaining modifiers.
+        // No modification is needed.
         if control == 0 && !dagger {
             let new = new_fn.add_child_node(tket_op);
             let incoming = 0..new_fn.hugr().num_inputs(new);
@@ -693,7 +693,7 @@ mod test {
 
     #[test]
     #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
-    fn pure_power_preserves_gate_metadata() {
+    fn pure_power_preserves_gate_and_phase_metadata() {
         use hugr_core::{hugr::internal::HugrInternals, metadata::LocationRecord};
 
         let mut module = ModuleBuilder::new();
@@ -701,18 +701,24 @@ mod test {
             .define_function("flip", Signature::new_endo([qb_t()]))
             .unwrap();
         let x = func.add_dataflow_op(TketOp::X, func.input_wires()).unwrap();
-        func.set_child_metadata::<LocationRecord>(
-            x.node(),
-            LocationRecord {
-                kind: "location".into(),
-                line_no: 11,
-                column: 3,
-            },
-        );
-        func.set_child_metadata::<crate::metadata::PytketOpGroup>(x.node(), "flip");
+        let angle = func.add_load_value(ConstRotation::new(0.5).unwrap());
+        let phase = func.add_dataflow_op(GlobalPhase, [angle]).unwrap().node();
+        func.hugr_mut().add_other_edge(x.node(), phase);
+        for (node, line_no, group) in [(x.node(), 11, "flip"), (phase, 12, "phase")] {
+            func.set_child_metadata::<LocationRecord>(
+                node,
+                LocationRecord {
+                    kind: "location".into(),
+                    line_no,
+                    column: 3,
+                },
+            );
+            func.set_child_metadata::<crate::metadata::PytketOpGroup>(node, group);
+        }
         let original = func.finish_with_outputs(x.outputs()).unwrap();
         let mut h = module.finish_hugr().unwrap();
-        let expected = h.node_metadata_map(x.node()).clone();
+        let expected_x = h.node_metadata_map(x.node()).clone();
+        let expected_phase = h.node_metadata_map(phase).clone();
 
         let mut resolver = ModifierResolver::new();
         resolver.modifiers.exponent_inputs = vec![(original.node(), IncomingPort::from(0))];
@@ -728,7 +734,19 @@ mod test {
             .filter(|&n| TketOp::from_optype(h.get_optype(n)) == Some(TketOp::X))
             .collect_array()
             .expect("expected one X gate inside the power loop");
-        assert_eq!(h.node_metadata_map(copied_x), &expected);
+        assert_eq!(h.node_metadata_map(copied_x), &expected_x);
+        let [copied_phase] = h
+            .descendants(power_loop)
+            .filter(|&n| GlobalPhase::from_optype(h.get_optype(n)).is_some())
+            .collect_array()
+            .expect("expected one global phase inside the power loop");
+        assert_eq!(h.node_metadata_map(copied_phase), &expected_phase);
+        let order_in = h.get_optype(copied_phase).other_input_port().unwrap();
+        let order_out = h.get_optype(copied_x).other_output_port().unwrap();
+        assert_eq!(
+            h.single_linked_output(copied_phase, order_in),
+            Some((copied_x, order_out))
+        );
     }
 
     #[test]
