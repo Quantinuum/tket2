@@ -316,132 +316,141 @@ mod tests {
         use crate::extension_loading::get_extension;
         use hugr::extension::prelude::qb_t;
         use hugr::std_extensions::arithmetic::int_types::INT_TYPES;
+        use hugr::types::Type;
 
         let old = get_extension("tket.futures", &Version::new(0, 2, 0))?;
         let new = get_extension("tket.futures", &Version::new(0, 3, 0))?;
-        for payload in [bool_t(), INT_TYPES[6].clone()] {
-            let args = vec![payload.clone().into()];
-            let future = old.get_type("Future").unwrap().instantiate(args.clone())?;
-            let mut builder = DFGBuilder::new(Signature::new([future.into()], [payload.clone()]))?;
-            let [input] = builder.input_wires_arr();
+        let future = |extension: &Extension, payload: Type| {
+            extension
+                .get_type("Future")
+                .unwrap()
+                .instantiate(vec![payload.into()])
+                .map(Type::from)
+        };
+        let integer = INT_TYPES[6].clone();
+        let old_qubit = future(old, qb_t())?;
+        let new_qubit = future(new, qb_t())?;
+        let mut builder = DFGBuilder::new(Signature::new(
+            [
+                future(old, bool_t())?,
+                future(old, integer.clone())?,
+                future(old, old_qubit.clone())?,
+                future(old, bool_t())?,
+            ],
+            [bool_t(), integer.clone(), qb_t(), future(old, bool_t())?],
+        ))?;
+        let [boolean, int, nested, passthrough] = builder.input_wires_arr();
+        let mut outputs = Vec::new();
+
+        // Copyable payloads use Dup, with one copy freed and the other read.
+        for (payload, input) in [(bool_t(), boolean), (integer.clone(), int)] {
+            let args = vec![payload.into()];
             let dup = builder
                 .add_dataflow_op(old.instantiate_extension_op("Dup", args.clone())?, [input])?;
             builder.add_dataflow_op(
                 old.instantiate_extension_op("Free", args.clone())?,
                 [dup.out_wire(0)],
             )?;
-            let result = builder
-                .add_dataflow_op(
-                    old.instantiate_extension_op("Read", args.clone())?,
-                    [dup.out_wire(1)],
-                )?
-                .out_wire(0);
-            let hugr = builder.finish_hugr_with_outputs([result])?;
-            hugr.validate()?;
-            std::fs::write("hugr.mmd", hugr.mermaid_string()).unwrap();
-
-            for migrated in migrate_from_hugr_and_bytes(hugr)? {
-                let [input, output] = migrated.get_io(migrated.entrypoint()).unwrap();
-                let (read, _) = migrated.single_linked_output(output, 0).unwrap();
-                let (dup, port) = migrated.single_linked_output(read, 0).unwrap();
-                assert_eq!(port, 1.into());
-                assert_eq!(
-                    migrated.single_linked_output(dup, 0),
-                    Some((input, 0.into()))
-                );
-                let mut names = Vec::new();
-                for node in migrated.nodes() {
-                    if let Some(op) = migrated.get_optype(node).as_extension_op() {
-                        assert_eq!(op.extension_version(), Version::new(0, 3, 0));
-                        assert_eq!(op.args(), args);
-                        assert_eq!(
-                            op,
-                            &new.instantiate_extension_op(op.unqualified_id(), args.clone())?
-                        );
-                        names.push(op.unqualified_id());
-                    }
-                }
-                names.sort_unstable();
-                assert_eq!(names, ["Dup", "Free", "Read"]);
-                let new_future = new.get_type("Future").unwrap().instantiate(args.clone())?;
-                assert_eq!(
-                    migrated
-                        .get_optype(input)
-                        .value_output_types()
-                        .next()
-                        .unwrap()
-                        .1,
-                    new_future.into()
-                );
-                assert_eq!(
-                    migrated
-                        .get_optype(output)
-                        .value_input_types()
-                        .next()
-                        .unwrap()
-                        .1,
-                    payload
-                );
-            }
+            outputs.push(
+                builder
+                    .add_dataflow_op(
+                        old.instantiate_extension_op("Read", args)?,
+                        [dup.out_wire(1)],
+                    )?
+                    .out_wire(0),
+            );
         }
 
-        // Read also accepts linear and nested payloads.
-        let old_nested = old
-            .get_type("Future")
-            .unwrap()
-            .instantiate(vec![qb_t().into()])?;
-        let new_nested = new
-            .get_type("Future")
-            .unwrap()
-            .instantiate(vec![qb_t().into()])?;
-        for (payload, new_payload) in [(qb_t(), qb_t()), (old_nested.into(), new_nested.into())] {
-            for source in [old, new] {
-                let payload = if source.version() == new.version() {
-                    new_payload.clone()
-                } else {
-                    payload.clone()
-                };
-                let op = source.instantiate_extension_op("Read", vec![payload.into()])?;
-                let mut builder = DFGBuilder::new(op.signature().into_owned())?;
-                let inputs = builder.input_wires();
-                let outputs = builder.add_dataflow_op(op, inputs)?.outputs();
-                let hugr = builder.finish_hugr_with_outputs(outputs)?;
-                hugr.validate()?;
-                for migrated in migrate_from_hugr_and_bytes(hugr)? {
-                    let op = migrated
-                        .nodes()
-                        .find_map(|node| migrated.get_optype(node).as_extension_op())
-                        .unwrap();
+        // Read -> Read consumes the linear Future<Future<qubit>> payload.
+        let inner = builder
+            .add_dataflow_op(
+                old.instantiate_extension_op("Read", vec![old_qubit.into()])?,
+                [nested],
+            )?
+            .out_wire(0);
+        outputs.push(
+            builder
+                .add_dataflow_op(
+                    old.instantiate_extension_op("Read", vec![qb_t().into()])?,
+                    [inner],
+                )?
+                .out_wire(0),
+        );
+        // This wire requires only a type update, without an operation replacement.
+        outputs.push(passthrough);
+        let hugr = builder.finish_hugr_with_outputs(outputs)?;
+        hugr.validate()?;
+
+        let expected_signature = Signature::new(
+            [
+                future(new, bool_t())?,
+                future(new, integer.clone())?,
+                future(new, new_qubit.clone())?,
+                future(new, bool_t())?,
+            ],
+            [bool_t(), integer.clone(), qb_t(), future(new, bool_t())?],
+        );
+        for initial in migrate_from_hugr_and_bytes(hugr)? {
+            // Reuse the migrated graph to check already-current operations through both APIs.
+            let current = migrate_from_hugr_and_bytes(initial.clone())?;
+            for migrated in std::iter::once(initial).chain(current) {
+                // Check all interface types, including nested futures and the passthrough.
+                let signature = migrated.signature(migrated.entrypoint()).unwrap();
+                assert_eq!(signature.as_ref(), &expected_signature);
+                let operations = migrated
+                    .nodes()
+                    .filter_map(|node| migrated.get_optype(node).as_extension_op())
+                    .collect::<Vec<_>>();
+                assert_eq!(operations.len(), 8);
+                // ExtensionOp equality ignores versions, so check them explicitly.
+                for op in operations {
+                    assert_eq!(op.extension_version(), *new.version());
+                }
+
+                let [input, output] = migrated.get_io(migrated.entrypoint()).unwrap();
+                // Preserve each Dup -> Free/Read branch and its payload.
+                for (index, payload) in [bool_t(), integer.clone()].into_iter().enumerate() {
+                    let (read, _) = migrated.single_linked_output(output, index).unwrap();
+                    let (dup, port) = migrated.single_linked_output(read, 0).unwrap();
+                    let (free, _) = migrated.single_linked_input(dup, 0).unwrap();
+                    assert_eq!(port, 1.into());
                     assert_eq!(
-                        op,
-                        &new.instantiate_extension_op("Read", vec![new_payload.clone().into()])?
+                        migrated.single_linked_output(dup, 0),
+                        Some((input, index.into()))
+                    );
+                    let operations = [dup, free, read]
+                        .map(|node| migrated.get_optype(node).as_extension_op().unwrap().clone());
+                    let args = vec![payload.into()];
+                    assert_eq!(
+                        operations,
+                        [
+                            new.instantiate_extension_op("Dup", args.clone())?,
+                            new.instantiate_extension_op("Free", args.clone())?,
+                            new.instantiate_extension_op("Read", args)?,
+                        ]
                     );
                 }
+                // Read the upgraded inner future before reading its qubit.
+                let (read_qubit, _) = migrated.single_linked_output(output, 2).unwrap();
+                let (read_future, _) = migrated.single_linked_output(read_qubit, 0).unwrap();
+                assert_eq!(
+                    migrated.single_linked_output(read_future, 0),
+                    Some((input, 2.into()))
+                );
+                let operations = [read_future, read_qubit]
+                    .map(|node| migrated.get_optype(node).as_extension_op().unwrap().clone());
+                assert_eq!(
+                    operations,
+                    [
+                        new.instantiate_extension_op("Read", vec![new_qubit.clone().into()])?,
+                        new.instantiate_extension_op("Read", vec![qb_t().into()])?,
+                    ]
+                );
+                assert_eq!(
+                    migrated.single_linked_output(output, 3),
+                    Some((input, 3.into()))
+                );
             }
-        }
-        // Type migration also applies when there are no futures operations.
-        let old_future = old
-            .get_type("Future")
-            .unwrap()
-            .instantiate(vec![bool_t().into()])?;
-        let new_future = new
-            .get_type("Future")
-            .unwrap()
-            .instantiate(vec![bool_t().into()])?;
-        let builder = DFGBuilder::new(Signature::new_endo([old_future.into()]))?;
-        let inputs = builder.input_wires();
-        let hugr = builder.finish_hugr_with_outputs(inputs)?;
-        for migrated in migrate_from_hugr_and_bytes(hugr)? {
-            let [input, _] = migrated.get_io(migrated.entrypoint()).unwrap();
-            assert_eq!(
-                migrated
-                    .get_optype(input)
-                    .value_output_types()
-                    .next()
-                    .unwrap()
-                    .1,
-                new_future.clone().into()
-            );
         }
         Ok(())
     }
