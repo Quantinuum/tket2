@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.14.4](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.3...tket-exts-v0.14.4) (2026-12-04)
+
+
+### Features
+
+* Add the `tket.cell` extension ([#2190](https://github.com/Quantinuum/tket2/issues/2190)) ([3ccaea2](https://github.com/Quantinuum/tket2/commit/3ccaea24d4ab3df3759c8b0418bfc388a897ead3))
+* Bump to latest `hugr` and register `math` extension with QIS compiler ([#2037](https://github.com/Quantinuum/tket2/issues/2037)) ([93ea902](https://github.com/Quantinuum/tket2/commit/93ea902721daf8dd49fd5a6d517c13c3358818d9))
+* Implement `power` modifier ([#2103](https://github.com/Quantinuum/tket2/issues/2103)) ([9e2b331](https://github.com/Quantinuum/tket2/commit/9e2b33187b72756f70d3d14507421ce26e89ab5e))
+
 ## [0.14.3](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.2...tket-exts-v0.14.3) (2026-09-17)
 
 
