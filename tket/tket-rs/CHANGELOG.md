@@ -1,6 +1,22 @@
 # Changelog
 
 
+## [0.23.2](https://github.com/Quantinuum/tket2/compare/tket-v0.23.1...tket-v0.23.2) - 2026-12-04
+
+### Bug Fixes
+
+- Round-trip `SetBits` through Pauli graphs and preserve the full barrier commands.
+  Regenerate Pauli graphs containing older barrier payloads before converting them
+  back to TKET commands. ([#2125](https://github.com/Quantinuum/tket2/pull/2125))
+- Skip regions with no qubits in `PauliGraphResynthesis` ([#2198](https://github.com/Quantinuum/tket2/pull/2198))
+
+### New Features
+
+- Add opt-in extension version matching for operation replacements in `ReplaceTypes` ([#2066](https://github.com/Quantinuum/tket2/pull/2066))
+- Add the `tket.cell` extension for shared mutable storage with linear handles ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+- Add LLVM lowering for `tket.cell` operations ([#2191](https://github.com/Quantinuum/tket2/pull/2191))
+- Add `register_cell_ownership` to preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
 ## [0.23.1](https://github.com/Quantinuum/tket2/compare/tket-v0.23.0...tket-v0.23.1) - 2026-11-24
 
 This release adds support for the `power` modifier, improves global phase handling
