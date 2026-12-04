@@ -40,22 +40,18 @@ use super::{DirWire, IsPowerLoop, ModifierResolver, ModifierResolverErrors};
 use crate::metadata;
 use hugr_core::hugr::internal::HugrMutInternals;
 
-/// Copy metadata for a dataflow container and its input/output nodes.
+/// Copy metadata for a dataflow container
 fn copy_dataflow_metadata<H: HugrView>(
     source: &H,
     old_parent: H::Node,
     builder: &mut impl Dataflow,
     control_count: usize,
 ) {
-    let old_io = source.get_io(old_parent).unwrap();
-    let new_io = builder.io();
     let new_parent = builder.container_node();
-    for (old, new) in iter::once((old_parent, new_parent)).chain(old_io.into_iter().zip(new_io)) {
-        builder
-            .hugr_mut()
-            .node_metadata_map_mut(new)
-            .clone_from(source.node_metadata_map(old));
-    }
+    builder
+        .hugr_mut()
+        .node_metadata_map_mut(new_parent)
+        .clone_from(source.node_metadata_map(old_parent));
     // pytket assigns register names in input order. Adding controls can give a
     // target's name to a control, so let the exporter generate fresh names.
     if control_count > 0 {
