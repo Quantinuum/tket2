@@ -75,6 +75,7 @@ fn local_registry() -> ExtensionRegistry {
         include_str!("../extensions/tket/futures-0.2.0.json"),
         include_str!("../extensions/tket/global_phase-0.1.0.json"),
         include_str!("../extensions/tket/globals-0.1.0.json"),
+        include_str!("../extensions/tket/gpu-0.1.1.json"),
         include_str!("../extensions/tket/gpu-0.2.0.json"),
         include_str!("../extensions/tket/guppy-0.2.0.json"),
         include_str!("../extensions/tket/measurement-0.1.0.json"),
@@ -89,11 +90,23 @@ fn local_registry() -> ExtensionRegistry {
         include_str!("../extensions/tket/quantum-0.3.0.json"),
         include_str!("../extensions/tket/result-0.2.0.json"),
         include_str!("../extensions/tket/rotation-0.2.0.json"),
+        include_str!("../extensions/tket/wasm-0.4.1.json"),
         include_str!("../extensions/tket/wasm-0.5.0.json"),
     ]
     .into_iter()
     .map(|json| {
-        serde_json::from_str::<Extension>(json)
+        let mut declaration: serde_json::Value =
+            serde_json::from_str(json).expect("Bundled extension declarations must be valid JSON");
+        if matches!(
+            (
+                declaration["name"].as_str(),
+                declaration["version"].as_str()
+            ),
+            (Some("tket.gpu"), Some("0.1.1")) | (Some("tket.wasm"), Some("0.4.1"))
+        ) {
+            normalize_legacy_compute_rows(&mut declaration);
+        }
+        serde_json::from_value::<Extension>(declaration)
             .expect("Bundled extension declarations must be valid JSON")
     })
     .collect::<Vec<_>>();
@@ -106,4 +119,27 @@ fn local_registry() -> ExtensionRegistry {
 
     registry.extend(legacy_registry);
     registry
+}
+
+/// Before HUGR's type-term unification, a list containing a row variable meant
+/// the row itself. Translate that encoding in the original compute snapshots;
+/// current HUGR would otherwise interpret it as a nested list.
+/// The bundled GPU and WASM snapshots are unchanged from the parent of
+/// TKET commit `68e7fd76705f3e221deaeea9b602c16ec9c6046b` (PR #1580).
+fn normalize_legacy_compute_rows(value: &mut serde_json::Value) {
+    use serde_json::Value;
+
+    if value["tya"] == "List"
+        && let Some(elements) = value["elems"].as_array()
+        && let [variable] = elements.as_slice()
+        && variable["tya"] == "Variable"
+        && variable["cached_decl"]["tp"] == "List"
+    {
+        *value = variable.clone();
+    }
+    match value {
+        Value::Object(object) => object.values_mut().for_each(normalize_legacy_compute_rows),
+        Value::Array(array) => array.iter_mut().for_each(normalize_legacy_compute_rows),
+        _ => {}
+    }
 }

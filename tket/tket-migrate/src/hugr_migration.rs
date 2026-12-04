@@ -86,6 +86,8 @@ impl Migration {
 
 /// Upgrades `tket.quantum@0.2.1` operations to `0.3.0` and migrates
 /// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
+/// Also upgrades `tket.gpu@0.1.1` to `0.2.0` and `tket.wasm@0.4.1` to `0.5.0`,
+/// preserving operation names and arguments.
 ///
 /// Returns the validated HUGR after resolving extension definitions against the bundled
 /// registry combined with the input HUGR's definitions.
@@ -294,6 +296,54 @@ mod tests {
             migrate_hugr_default(hugr)?,
             migrate_bytes_default(bytes.as_slice())?,
         ])
+    }
+
+    #[test]
+    fn migrate_compute_operations() -> Result<(), Box<dyn Error>> {
+        use crate::extension_loading::get_extension;
+        use hugr::types::TypeArg;
+
+        for (name, old_version, new_version) in [
+            ("tket.gpu", Version::new(0, 1, 1), Version::new(0, 2, 0)),
+            ("tket.wasm", Version::new(0, 4, 1), Version::new(0, 5, 0)),
+        ] {
+            let old = get_extension(name, &old_version)?;
+            let new = get_extension(name, &new_version)?;
+            let row: TypeArg = vec![TypeArg::from(bool_t()), TypeArg::from(bool_t())].into();
+            for (op_name, _) in old.operations() {
+                let args = match op_name.as_str() {
+                    "get_context" | "dispose_context" => vec![],
+                    "lookup_by_name" => vec!["decode".into(), row.clone(), row.clone()],
+                    "lookup_by_id" => vec![42_u64.into(), row.clone(), row.clone()],
+                    "call" => vec![row.clone(), row.clone()],
+                    "read_result" => vec![row.clone()],
+                    _ => panic!("Unexpected compute operation {op_name}"),
+                };
+                for source in [old, new] {
+                    let op = source.instantiate_extension_op(op_name, args.clone())?;
+                    let mut builder = DFGBuilder::new(op.signature().into_owned())?;
+                    let inputs = builder.input_wires();
+                    let outputs = builder.add_dataflow_op(op, inputs)?.outputs();
+                    let hugr = builder.finish_hugr_with_outputs(outputs)?;
+                    hugr.validate()?;
+
+                    for migrated in migrate_from_hugr_and_bytes(hugr)? {
+                        let operations = migrated
+                            .nodes()
+                            .filter_map(|node| migrated.get_optype(node).as_extension_op())
+                            .collect::<Vec<_>>();
+                        assert_eq!(operations.len(), 1);
+                        let op = operations[0];
+                        assert_eq!(op.extension_id(), new.name());
+                        assert_eq!(op.extension_version(), new_version);
+                        assert_eq!(op.unqualified_id(), op_name);
+                        assert_eq!(op.args(), args);
+                        assert_eq!(op, &new.instantiate_extension_op(op_name, args.clone())?);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]

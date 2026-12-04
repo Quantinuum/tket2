@@ -18,7 +18,7 @@ use crate::update_maps::{
 };
 use tket::passes::replace_types::NodeTemplate;
 
-/// Bundled TKET quantum and boolean migration rules.
+/// Bundled TKET quantum, boolean, GPU, and WASM migration rules.
 pub(crate) static DEFAULT_MIGRATION: LazyLock<Migration> = LazyLock::new(Migration::default);
 
 impl Default for Migration {
@@ -26,10 +26,37 @@ impl Default for Migration {
         let mut migration = Migration::new();
         migration.add_op_mapping(get_tket_quantum_op_map());
         migration.add_op_mapping(get_bool_op_map());
+        migration.add_op_mapping(get_compute_op_map(
+            "tket.gpu",
+            Version::new(0, 1, 1),
+            Version::new(0, 2, 0),
+        ));
+        migration.add_op_mapping(get_compute_op_map(
+            "tket.wasm",
+            Version::new(0, 4, 1),
+            Version::new(0, 5, 0),
+        ));
         migration.add_type_mapping(get_bool_type_map());
         migration.add_const_mapping(get_bool_const_map());
         migration
     }
+}
+
+/// Maps compute operations to their namesakes, preserving their arguments.
+fn get_compute_op_map(name: &str, old_version: Version, new_version: Version) -> OpMapping {
+    let old_extension = get_extension(name, &old_version).unwrap();
+    let new_extension = get_extension(name, &new_version).unwrap();
+    let mut mapping = OpMapping::new(name.into(), old_version);
+    for (name, _) in old_extension.operations() {
+        mapping.insert(
+            name.as_str(),
+            OpReplacementTemplate::Parametrized(Arc::new(move |args, _rt| {
+                let op = new_extension.instantiate_extension_op(name, args)?;
+                Ok(Some(NodeTemplate::SingleOp(op.into())))
+            })),
+        );
+    }
+    mapping
 }
 
 /// Maps each `tket.quantum@0.2.1` operation to its namesake in `tket.quantum@0.3.0`.
