@@ -212,7 +212,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -448,9 +448,9 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "4.6.9"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "844c5c0b65be192cb68d570cca1b21a6444431d24e39c084dc0336177015337c"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
 dependencies = [
  "clap_builder",
  "clap_derive",
@@ -468,9 +468,9 @@ dependencies = [
 
 [[package]]
 name = "clap_builder"
-version = "4.6.7"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
 dependencies = [
  "anstream",
  "anstyle",
@@ -2174,13 +2174,13 @@ dependencies = [
 
 [[package]]
 name = "rstest"
-version = "0.29.0"
+version = "0.29.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1493d41b35c0ca33433425bd25fc76f9595f2d6031727bc54a86317d73974f05"
+checksum = "ddccc32d6bd1be19116efd2c550447d9bfc8f1751afa298ca10b97cf843dbcc7"
 dependencies = [
  "futures-timer",
  "futures-util",
- "rstest_macros 0.29.0",
+ "rstest_macros 0.29.1",
 ]
 
 [[package]]
@@ -2203,9 +2203,9 @@ dependencies = [
 
 [[package]]
 name = "rstest_macros"
-version = "0.29.0"
+version = "0.29.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05c7b2f315394a42e73034681345115eaa5ee454617c3f7bf802dab2a5c02f6c"
+checksum = "25018259fbc1cbcb0d01b5b3bc2296c1bbe2e20d0e72efe81dde11e860b7e3b4"
 dependencies = [
  "cfg-if",
  "glob",
@@ -2331,7 +2331,7 @@ dependencies = [
  "insta",
  "itertools 0.15.0",
  "pyo3",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "serde",
  "serde_json",
  "strum",
@@ -2744,7 +2744,7 @@ name = "tk-pg-bitpacked"
 version = "0.1.1"
 dependencies = [
  "rand 0.10.4",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "tk-pg-converter",
  "tk-pg-core",
 ]
@@ -2753,7 +2753,7 @@ dependencies = [
 name = "tk-pg-canonical-form"
 version = "0.1.1"
 dependencies = [
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "tk-pg-converter",
  "tk-pg-core",
  "tk-pg-ir-kernels",
@@ -2765,7 +2765,7 @@ dependencies = [
 name = "tk-pg-converter"
 version = "0.1.1"
 dependencies = [
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "serde_json",
  "thiserror 2.0.21",
  "tk-pg-core",
@@ -2790,7 +2790,7 @@ dependencies = [
  "indicatif",
  "rand 0.10.4",
  "rayon",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "tk-pg-bitpacked",
  "tk-pg-canonical-form",
  "tk-pg-converter",
@@ -2853,7 +2853,7 @@ version = "0.1.1"
 dependencies = [
  "rand 0.10.4",
  "rayon",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "tk-pg-bitpacked",
  "tk-pg-converter",
  "tk-pg-core",
@@ -2865,7 +2865,7 @@ dependencies = [
 name = "tk-pg-rebase"
 version = "0.1.1"
 dependencies = [
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "tk-pg-converter",
  "tk-pg-core",
 ]
@@ -2919,7 +2919,7 @@ dependencies = [
  "proptest-recurse",
  "rayon",
  "rmp-serde",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "serde",
  "serde_json",
  "serde_with",
@@ -2979,7 +2979,7 @@ dependencies = [
  "portmatching",
  "pyo3",
  "rayon",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "serde",
  "serde_json",
  "strum",
@@ -3008,7 +3008,7 @@ dependencies = [
  "lazy_static",
  "petgraph 0.8.3",
  "rayon",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "serde",
  "serde_json",
  "smol_str",
@@ -3029,7 +3029,7 @@ dependencies = [
  "itertools 0.15.0",
  "libc",
  "rayon",
- "rstest 0.29.0",
+ "rstest 0.29.1",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3536,27 +3536,27 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zstd"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad5020ab8f27bfc0024ad0a07aed6bf022a16208f479686fbed4fdd0c85eb0b3"
+checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
  "zstd-safe",
 ]
 
 [[package]]
 name = "zstd-safe"
-version = "8.3.0"
+version = "8.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a9ea9cc2576c2fcc104e9cec04f46e3ede564f4fbc206831e4ef7e859a4140d"
+checksum = "9b09bddd92c53b91833f4df03e0ea07e02d8367cfcd15a3b9acda94fc273f793"
 dependencies = [
  "zstd-sys",
 ]
 
 [[package]]
 name = "zstd-sys"
-version = "2.1.3+zstd.1.5.7"
+version = "2.2.0+zstd.1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f729a06d0257428fd9d997ac8db7e1407bd0262ab016b085b36bc52957c0052d"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
 dependencies = [
  "cc",
  "pkg-config",
