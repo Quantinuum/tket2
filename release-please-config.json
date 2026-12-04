@@ -52,7 +52,7 @@
             "extra-files": [
                 {
                     "type": "toml",
-                    "path": "uv.lock",
+                    "path": "/uv.lock",
                     "jsonpath": "$.package[?(@.name.value=='tket_eccs')].version"
                 }
             ]
@@ -69,7 +69,7 @@
             "extra-files": [
                 {
                     "type": "toml",
-                    "path": "uv.lock",
+                    "path": "/uv.lock",
                     "jsonpath": "$.package[?(@.name.value=='tket_exts')].version"
                 }
             ]
@@ -87,7 +87,7 @@
                 "tket/qis-compiler/python/selene_hugr_qis_compiler/__init__.py",
                 {
                     "type": "toml",
-                    "path": "uv.lock",
+                    "path": "/uv.lock",
                     "jsonpath": "$.package[?(@.name.value=='selene_hugr_qis_compiler')].version"
                 }
             ]
