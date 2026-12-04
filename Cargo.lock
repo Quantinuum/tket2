@@ -2955,7 +2955,7 @@ dependencies = [
 
 [[package]]
 name = "tket-migrate"
-version = "0.23.1"
+version = "0.1.0"
 dependencies = [
  "hugr",
  "hugr-core",
