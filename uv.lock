@@ -3756,7 +3756,7 @@ source = { editable = "tket/tket-eccs" }
 
 [[package]]
 name = "tket-exts"
-version = "0.14.3"
+version = "0.14.4"
 source = { editable = "tket/tket-exts" }
 dependencies = [
     { name = "hugr" },
