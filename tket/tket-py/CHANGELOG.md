@@ -2,18 +2,15 @@
 
 ## [0.15.18](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.17...tket-py-v0.15.18) (2026-12-04)
 
-
 ### Features
 
-* Add the `tket.cell` extension ([#2190](https://github.com/Quantinuum/tket2/issues/2190)) ([3ccaea2](https://github.com/Quantinuum/tket2/commit/3ccaea24d4ab3df3759c8b0418bfc388a897ead3))
-* LLVM lowering for `tket.cell` operations ([#2191](https://github.com/Quantinuum/tket2/issues/2191)) ([d7945a4](https://github.com/Quantinuum/tket2/commit/d7945a4b47c8838a0dd377998784c694e15bd42a))
-* Preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/issues/2193)) ([076a408](https://github.com/Quantinuum/tket2/commit/076a4085e9d6c63e87cfc1f9f3ef36ca8dc8370b))
-
+* Support HUGRs that use `tket.cell` for shared mutable storage ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+* Preserve cell reads and overwrites in `QSystemRebasePass` when lowering stored measurements to futures ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
 
 ### Bug Fixes
 
-* Preserve source metadata during modifier resolution ([#2174](https://github.com/Quantinuum/tket2/issues/2174)) ([22be364](https://github.com/Quantinuum/tket2/commit/22be364e5e43ef394386bc3114babcb9aa58173d)), closes [#2115](https://github.com/Quantinuum/tket2/issues/2115)
-* **tket-migrate:** export migration error types ([#2204](https://github.com/Quantinuum/tket2/issues/2204)) ([238bbe0](https://github.com/Quantinuum/tket2/commit/238bbe09b9b2d64f01aec6a51e49c589b4c94747))
+* Preserve source metadata during modifier resolution ([#2174](https://github.com/Quantinuum/tket2/pull/2174))
+* Keep `tket.cell.Map` operations and indirect calls during constant folding in `Normalize`, even when their results are unused ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
 
 ## [0.15.17](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.16...tket-py-v0.15.17) (2026-12-02)
 
