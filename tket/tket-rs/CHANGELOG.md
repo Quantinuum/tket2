@@ -5,15 +5,17 @@
 
 ### Bug Fixes
 
-- added support for SetBits and generalised BarrierContent struct ([#2125](https://github.com/Quantinuum/tket2/pull/2125))
-- skip regions with no qubits in PauliGraphResynthesis ([#2198](https://github.com/Quantinuum/tket2/pull/2198))
+- Round-trip `SetBits` through Pauli graphs and preserve the full barrier commands.
+  Regenerate Pauli graphs containing older barrier payloads before converting them
+  back to TKET commands. ([#2125](https://github.com/Quantinuum/tket2/pull/2125))
+- Skip regions with no qubits in `PauliGraphResynthesis` ([#2198](https://github.com/Quantinuum/tket2/pull/2198))
 
 ### New Features
 
-- Add a migration crate ([#2066](https://github.com/Quantinuum/tket2/pull/2066))
-- Add the `tket.cell` extension ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
-- LLVM lowering for `tket.cell` operations ([#2191](https://github.com/Quantinuum/tket2/pull/2191))
-- Preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+- Add opt-in extension version matching for operation replacements in `ReplaceTypes` ([#2066](https://github.com/Quantinuum/tket2/pull/2066))
+- Add the `tket.cell` extension for shared mutable storage with linear handles ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+- Add LLVM lowering for `tket.cell` operations ([#2191](https://github.com/Quantinuum/tket2/pull/2191))
+- Add `register_cell_ownership` to preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
 
 ## [0.23.1](https://github.com/Quantinuum/tket2/compare/tket-v0.23.0...tket-v0.23.1) - 2026-11-24
 
