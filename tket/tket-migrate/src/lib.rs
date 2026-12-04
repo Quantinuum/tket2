@@ -1,10 +1,8 @@
 //! Migrate HUGR extension operations, types, and constants between versions.
 //!
 //! Use [`migrate_hugr_default`] to migrate an existing HUGR, or
-//! [`migrate_bytes_default`] to load and migrate a serialized HUGR.
-//! Both use bundled extension definitions and the default migration rules to
-//! update legacy TKET quantum and boolean operations, the opaque boolean type, and its constants.
-//! The migrated HUGR is validated before being returned.
+//! [`migrate_bytes_default`] to load and migrate a serialized HUGR. The
+//! migrated HUGR is validated before being returned.
 //!
 //! ```
 //! use hugr::Hugr;
@@ -14,6 +12,20 @@
 //!     Ok(migrate_bytes_default(bytes)?)
 //! }
 //! ```
+//!
+//! # Supported extension versions
+//!
+//! The table lists the latest bundled versions for each extension, and older
+//! versions that may be upgraded to the latest. The migration registry keeps
+//! the newest version in each semver-compatible group and includes the standard
+//! HUGR extensions from [`STD_REG`].
+//!
+//! [`STD_REG`]:
+//!     https://docs.rs/hugr-core/latest/hugr_core/std_extensions/static.STD_REG.html
+//!
+#![doc = bundled_extensions::extension_version_table!()]
+
+mod bundled_extensions;
 
 /// Default mappings for TKET quantum operations and legacy boolean operations, types, and constants.
 mod default_maps;
