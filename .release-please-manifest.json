@@ -1,5 +1,5 @@
 {
-    "tket": "0.15.17",
+    "tket": "0.15.18",
     "tket/tket-eccs": "0.6.0",
     "tket/tket-exts": "0.14.4",
     "tket/qis-compiler": "0.5.3"
