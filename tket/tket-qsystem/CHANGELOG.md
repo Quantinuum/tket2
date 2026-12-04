@@ -5,7 +5,7 @@
 
 ### New Features
 
-- Preserve `Cell` ownership during type replacement ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+- Preserve cell reads and overwrites when lowering `Cell[Measurement]` to `Cell[Future[bool]]` on Helios and Sol ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
 
 ## [0.30.1](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.30.0...tket-qsystem-v0.30.1) - 2026-11-24
 
