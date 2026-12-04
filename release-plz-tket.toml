@@ -51,6 +51,7 @@ commit_parsers = [
 [[package]]
 name = "tket"
 release = true
+version_group = "tket"
 git_release_latest = true
 
 [[package]]
@@ -60,3 +61,4 @@ release = true
 [[package]]
 name = "tket-migrate"
 release = true
+version_group = "tket"
