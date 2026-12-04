@@ -692,6 +692,64 @@ mod test {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
+    fn pure_power_preserves_gate_and_phase_metadata() {
+        use hugr_core::{hugr::internal::HugrInternals, metadata::LocationRecord};
+
+        let mut module = ModuleBuilder::new();
+        let mut func = module
+            .define_function("flip", Signature::new_endo([qb_t()]))
+            .unwrap();
+        let x = func.add_dataflow_op(TketOp::X, func.input_wires()).unwrap();
+        let angle = func.add_load_value(ConstRotation::new(0.5).unwrap());
+        let phase = func.add_dataflow_op(GlobalPhase, [angle]).unwrap().node();
+        func.hugr_mut().add_other_edge(x.node(), phase);
+        for (node, line_no, group) in [(x.node(), 11, "flip"), (phase, 12, "phase")] {
+            func.set_child_metadata::<LocationRecord>(
+                node,
+                LocationRecord {
+                    kind: "location".into(),
+                    line_no,
+                    column: 3,
+                },
+            );
+            func.set_child_metadata::<crate::metadata::PytketOpGroup>(node, group);
+        }
+        let original = func.finish_with_outputs(x.outputs()).unwrap();
+        let mut h = module.finish_hugr().unwrap();
+        let expected_x = h.node_metadata_map(x.node()).clone();
+        let expected_phase = h.node_metadata_map(phase).clone();
+
+        let mut resolver = ModifierResolver::new();
+        resolver.modifiers.exponent_inputs = vec![(original.node(), IncomingPort::from(0))];
+        let powered = resolver.modify_fn(&mut h, original.node()).unwrap();
+        h.validate().unwrap();
+
+        let power_loop = h
+            .descendants(powered)
+            .find(|&n| h.get_optype(n).is_tail_loop())
+            .unwrap();
+        let [copied_x] = h
+            .descendants(power_loop)
+            .filter(|&n| TketOp::from_optype(h.get_optype(n)) == Some(TketOp::X))
+            .collect_array()
+            .expect("expected one X gate inside the power loop");
+        assert_eq!(h.node_metadata_map(copied_x), &expected_x);
+        let [copied_phase] = h
+            .descendants(power_loop)
+            .filter(|&n| GlobalPhase::from_optype(h.get_optype(n)).is_some())
+            .collect_array()
+            .expect("expected one global phase inside the power loop");
+        assert_eq!(h.node_metadata_map(copied_phase), &expected_phase);
+        let order_in = h.get_optype(copied_phase).other_input_port().unwrap();
+        let order_out = h.get_optype(copied_x).other_output_port().unwrap();
+        assert_eq!(
+            h.single_linked_output(copied_phase, order_in),
+            Some((copied_x, order_out))
+        );
+    }
+
+    #[test]
     fn unmodified_tket_op_is_copied_directly() {
         let mut module = ModuleBuilder::new();
         let mut func = module

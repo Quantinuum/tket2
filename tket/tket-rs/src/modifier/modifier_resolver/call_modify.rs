@@ -9,7 +9,7 @@ use hugr::{
     ops::{Call, CallIndirect, DataflowOpTrait, LoadFunction, OpType},
 };
 
-use super::{ModifierResolver, ModifierResolverErrors};
+use super::{ModifierResolver, ModifierResolverErrors, add_node_with_metadata};
 use crate::extension::modifier::Modifier;
 
 impl<N: HugrNode> ModifierResolver<N> {
@@ -44,7 +44,8 @@ impl<N: HugrNode> ModifierResolver<N> {
         self.modify_signature(poly_sig.body_mut(), false);
         let new_call = Call::try_new(poly_sig, type_args).map_err(BuildError::from)?;
         let new_call_fn_port = new_call.called_function_port();
-        let new_call_node = new_dfg.add_child_node(new_call);
+        let new_call_node =
+            add_node_with_metadata(new_dfg, new_call, h.node_metadata_map(call_node));
 
         self.call_map_insert(new_callee, (new_call_node, new_call_fn_port));
 
@@ -251,7 +252,8 @@ impl<N: HugrNode> ModifierResolver<N> {
             })?;
 
         // Insert the modified loader into the new graph.
-        let new_load_node = new_dfg.add_child_node(new_load_op);
+        let new_load_node =
+            add_node_with_metadata(new_dfg, new_load_op, h.node_metadata_map(load_node));
         self.call_map_insert(modified_fn, (new_load_node, IncomingPort::from(0)));
         self.wire_state_order(
             load_node,
@@ -262,7 +264,8 @@ impl<N: HugrNode> ModifierResolver<N> {
 
         let exponent_count = exponent_inputs.len();
         let exponent_port = new_ind_call.signature.input_count() + 1 - exponent_count;
-        let new_call_node = new_dfg.add_child_node(new_ind_call);
+        let new_call_node =
+            add_node_with_metadata(new_dfg, new_ind_call, h.node_metadata_map(ind_call_node));
 
         // Pack the current control qubits into the arrays expected by the call.
         let mut controls = self.pack_controls(new_dfg)?;
