@@ -4,5 +4,5 @@
 
 - Migrate an existing `Hugr` with `migrate_hugr_default`, or load and migrate a
   serialized HUGR with `migrate_bytes_default`. The migration upgrades
-  `tket.quantum` operations from `0.2.1` to `0.3.0` and replace `tket.bool` 0.2.0
+  `tket.quantum` operations from `0.2.1` to `0.3.0` and replaces `tket.bool` 0.2.0
   types and constants with HUGR booleans.
