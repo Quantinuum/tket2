@@ -1,5 +1,6 @@
 # Changelog
 
+
 ## [0.1.0](https://github.com/Quantinuum/tket2/releases/tag/tket-migrate-v0.1.0) - 2026-12-04
 
 - Migrate an existing `Hugr` with `migrate_hugr_default`, or load and migrate a
