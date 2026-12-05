@@ -34,6 +34,9 @@ pub mod sympy;
 
 use sympy::SympyOpDef;
 
+/// The ID of the result-reporting extension defined by `tket-qsystem`.
+pub const RESULT_EXTENSION_ID: ExtensionId = ExtensionId::new_unchecked("tket.result");
+
 /// The ID of the TKET1 extension.
 pub const TKET1_EXTENSION_ID: ExtensionId = IdentList::new_unchecked("TKET1");
 
