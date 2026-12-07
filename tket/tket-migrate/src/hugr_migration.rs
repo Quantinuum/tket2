@@ -100,7 +100,8 @@ impl Migration {
 /// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
 /// GPU and WASM operations and their `module`, `context`, `func`, and `result` handles
 /// migrate from `0.1.1` to `0.2.0` and `0.4.1` to `0.5.0`, respectively.
-/// Types inside function and result handles migrate recursively.
+/// Types inside function and result handles migrate recursively. Module constants
+/// retain their serialized payload when their type is upgraded.
 ///
 /// Returns the validated HUGR after resolving extension definitions against the bundled
 /// registry combined with the input HUGR's definitions.

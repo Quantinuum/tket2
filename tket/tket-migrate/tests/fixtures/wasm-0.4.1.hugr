@@ -6,30 +6,58 @@ HUGRiHJv)@[{"version": "0.4.1", "name": "tket.wasm", "types": {"context": {"exte
   private
   _1
   (core.fn
-    [tket.wasm.module tket.wasm.context (arithmetic.int.types.int 5)]
-    [(arithmetic.int.types.int 5)])
+    [tket.wasm.module
+     tket.wasm.context
+     (arithmetic.int.types.int 5)
+     prelude.usize]
+    [(arithmetic.int.types.int 5)
+     (core.adt [[] [tket.wasm.context]])
+     (tket.wasm.func
+       [(arithmetic.int.types.int 5)]
+       [(arithmetic.int.types.int 5)])])
   (meta (core.title "main"))
-  (dfg [%_1 %_2 %_3] [%_4]
+  (dfg [%_1 %_2 %_3 %_4] [%_5 %_6 %_7]
     (signature
       (core.fn
-        [tket.wasm.module tket.wasm.context (arithmetic.int.types.int 5)]
-        [(arithmetic.int.types.int 5)]))
-    (dfg [%_1 %_2 %_3] [%_4]
+        [tket.wasm.module
+         tket.wasm.context
+         (arithmetic.int.types.int 5)
+         prelude.usize]
+        [(arithmetic.int.types.int 5)
+         (core.adt [[] [tket.wasm.context]])
+         (tket.wasm.func
+           [(arithmetic.int.types.int 5)]
+           [(arithmetic.int.types.int 5)])]))
+    (dfg [%_1 %_2 %_3 %_4] [%_5 %_6 %_7]
       (signature
         (core.fn
-          [tket.wasm.module tket.wasm.context (arithmetic.int.types.int 5)]
-          [(arithmetic.int.types.int 5)]))
+          [tket.wasm.module
+           tket.wasm.context
+           (arithmetic.int.types.int 5)
+           prelude.usize]
+          [(arithmetic.int.types.int 5)
+           (core.adt [[] [tket.wasm.context]])
+           (tket.wasm.func
+             [(arithmetic.int.types.int 5)]
+             [(arithmetic.int.types.int 5)])]))
       (meta core.entrypoint)
-      (dfg [%_5 %_6 %_7] [%_8]
+      (dfg [%_8 %_9 %_10 %_11] [%_12 %_13 %_14]
         (signature
           (core.fn
-            [tket.wasm.module tket.wasm.context (arithmetic.int.types.int 5)]
-            [(arithmetic.int.types.int 5)]))
+            [tket.wasm.module
+             tket.wasm.context
+             (arithmetic.int.types.int 5)
+             prelude.usize]
+            [(arithmetic.int.types.int 5)
+             (core.adt [[] [tket.wasm.context]])
+             (tket.wasm.func
+               [(arithmetic.int.types.int 5)]
+               [(arithmetic.int.types.int 5)])]))
         ((tket.wasm.lookup_by_name
             "decode"
             [(arithmetic.int.types.int 5)]
             [(arithmetic.int.types.int 5)])
-          [%_5] [%_9]
+          [%_8] [%_15]
           (signature
             (core.fn
               [tket.wasm.module]
@@ -39,7 +67,7 @@ HUGRiHJv)@[{"version": "0.4.1", "name": "tket.wasm", "types": {"context": {"exte
         ((tket.wasm.call
             [(arithmetic.int.types.int 5)]
             [(arithmetic.int.types.int 5)])
-          [%_6 %_9 %_7] [%_10]
+          [%_9 %_15 %_10] [%_16]
           (signature
             (core.fn
               [tket.wasm.context
@@ -49,10 +77,24 @@ HUGRiHJv)@[{"version": "0.4.1", "name": "tket.wasm", "types": {"context": {"exte
                (arithmetic.int.types.int 5)]
               [(tket.wasm.result [(arithmetic.int.types.int 5)])])))
         ((tket.wasm.read_result [(arithmetic.int.types.int 5)])
-          [%_10] [%_11 %_8]
+          [%_16] [%_17 %_12]
           (signature
             (core.fn
               [(tket.wasm.result [(arithmetic.int.types.int 5)])]
               [tket.wasm.context (arithmetic.int.types.int 5)])))
-        (tket.wasm.dispose_context [%_11] []
-          (signature (core.fn [tket.wasm.context] [])))))))
+        (tket.wasm.dispose_context [%_17] []
+          (signature (core.fn [tket.wasm.context] [])))
+        (tket.wasm.get_context [%_11] [%_13]
+          (signature
+            (core.fn [prelude.usize] [(core.adt [[] [tket.wasm.context]])])))
+        ((tket.wasm.lookup_by_id
+            42
+            [(arithmetic.int.types.int 5)]
+            [(arithmetic.int.types.int 5)])
+          [%_8] [%_14]
+          (signature
+            (core.fn
+              [tket.wasm.module]
+              [(tket.wasm.func
+                 [(arithmetic.int.types.int 5)]
+                 [(arithmetic.int.types.int 5)])])))))))

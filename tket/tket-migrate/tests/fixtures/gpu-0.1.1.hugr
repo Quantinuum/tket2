@@ -6,30 +6,58 @@ HUGRiHJv)@[{"version": "0.1.1", "name": "tket.gpu", "types": {"context": {"exten
   private
   _1
   (core.fn
-    [tket.gpu.module tket.gpu.context (arithmetic.int.types.int 5)]
-    [(arithmetic.int.types.int 5)])
+    [tket.gpu.module
+     tket.gpu.context
+     (arithmetic.int.types.int 5)
+     prelude.usize]
+    [(arithmetic.int.types.int 5)
+     (core.adt [[] [tket.gpu.context]])
+     (tket.gpu.func
+       [(arithmetic.int.types.int 5)]
+       [(arithmetic.int.types.int 5)])])
   (meta (core.title "main"))
-  (dfg [%_1 %_2 %_3] [%_4]
+  (dfg [%_1 %_2 %_3 %_4] [%_5 %_6 %_7]
     (signature
       (core.fn
-        [tket.gpu.module tket.gpu.context (arithmetic.int.types.int 5)]
-        [(arithmetic.int.types.int 5)]))
-    (dfg [%_1 %_2 %_3] [%_4]
+        [tket.gpu.module
+         tket.gpu.context
+         (arithmetic.int.types.int 5)
+         prelude.usize]
+        [(arithmetic.int.types.int 5)
+         (core.adt [[] [tket.gpu.context]])
+         (tket.gpu.func
+           [(arithmetic.int.types.int 5)]
+           [(arithmetic.int.types.int 5)])]))
+    (dfg [%_1 %_2 %_3 %_4] [%_5 %_6 %_7]
       (signature
         (core.fn
-          [tket.gpu.module tket.gpu.context (arithmetic.int.types.int 5)]
-          [(arithmetic.int.types.int 5)]))
+          [tket.gpu.module
+           tket.gpu.context
+           (arithmetic.int.types.int 5)
+           prelude.usize]
+          [(arithmetic.int.types.int 5)
+           (core.adt [[] [tket.gpu.context]])
+           (tket.gpu.func
+             [(arithmetic.int.types.int 5)]
+             [(arithmetic.int.types.int 5)])]))
       (meta core.entrypoint)
-      (dfg [%_5 %_6 %_7] [%_8]
+      (dfg [%_8 %_9 %_10 %_11] [%_12 %_13 %_14]
         (signature
           (core.fn
-            [tket.gpu.module tket.gpu.context (arithmetic.int.types.int 5)]
-            [(arithmetic.int.types.int 5)]))
+            [tket.gpu.module
+             tket.gpu.context
+             (arithmetic.int.types.int 5)
+             prelude.usize]
+            [(arithmetic.int.types.int 5)
+             (core.adt [[] [tket.gpu.context]])
+             (tket.gpu.func
+               [(arithmetic.int.types.int 5)]
+               [(arithmetic.int.types.int 5)])]))
         ((tket.gpu.lookup_by_name
             "decode"
             [(arithmetic.int.types.int 5)]
             [(arithmetic.int.types.int 5)])
-          [%_5] [%_9]
+          [%_8] [%_15]
           (signature
             (core.fn
               [tket.gpu.module]
@@ -39,7 +67,7 @@ HUGRiHJv)@[{"version": "0.1.1", "name": "tket.gpu", "types": {"context": {"exten
         ((tket.gpu.call
             [(arithmetic.int.types.int 5)]
             [(arithmetic.int.types.int 5)])
-          [%_6 %_9 %_7] [%_10]
+          [%_9 %_15 %_10] [%_16]
           (signature
             (core.fn
               [tket.gpu.context
@@ -48,10 +76,25 @@ HUGRiHJv)@[{"version": "0.1.1", "name": "tket.gpu", "types": {"context": {"exten
                  [(arithmetic.int.types.int 5)])
                (arithmetic.int.types.int 5)]
               [(tket.gpu.result [(arithmetic.int.types.int 5)])])))
-        ((tket.gpu.read_result [(arithmetic.int.types.int 5)]) [%_10] [%_11 %_8]
+        ((tket.gpu.read_result [(arithmetic.int.types.int 5)])
+          [%_16] [%_17 %_12]
           (signature
             (core.fn
               [(tket.gpu.result [(arithmetic.int.types.int 5)])]
               [tket.gpu.context (arithmetic.int.types.int 5)])))
-        (tket.gpu.dispose_context [%_11] []
-          (signature (core.fn [tket.gpu.context] [])))))))
+        (tket.gpu.dispose_context [%_17] []
+          (signature (core.fn [tket.gpu.context] [])))
+        (tket.gpu.get_context [%_11] [%_13]
+          (signature
+            (core.fn [prelude.usize] [(core.adt [[] [tket.gpu.context]])])))
+        ((tket.gpu.lookup_by_id
+            42
+            [(arithmetic.int.types.int 5)]
+            [(arithmetic.int.types.int 5)])
+          [%_8] [%_14]
+          (signature
+            (core.fn
+              [tket.gpu.module]
+              [(tket.gpu.func
+                 [(arithmetic.int.types.int 5)]
+                 [(arithmetic.int.types.int 5)])])))))))

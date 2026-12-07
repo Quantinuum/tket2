@@ -9,7 +9,7 @@ use hugr::ops::{
     Value,
     constant::{CustomConst, ValueName, downcast_equal_consts},
 };
-use hugr::types::{Signature, Type};
+use hugr::types::{ConstTypeError, CustomCheckFailure, Signature, Transformable, Type};
 
 use crate::extension_loading::{get_extension, get_extension_op_by_name};
 use crate::hugr_migration::Migration;
@@ -66,7 +66,7 @@ fn add_compute_mappings(
     }
     migration.add_op_mapping(mapping);
 
-    let mut types = TypeMapping::new(name.into(), old_version);
+    let mut types = TypeMapping::new(name.into(), old_version.clone());
     for (type_name, _) in old_extension.types() {
         let target = new_extension.get_type(type_name).unwrap();
         types.insert(
@@ -82,6 +82,19 @@ fn add_compute_mappings(
         );
     }
     migration.add_type_mapping(types);
+
+    // LoadConstant takes its type from the type mapping. Its source constant
+    // must acquire the same type while retaining the module's serialized payload.
+    let mut constants = ConstMapping::new(name.into(), old_version);
+    constants.insert("module", |value, replacer| {
+        let module = CustomSerialized::try_from_dyn_custom_const(value.value()).map_err(|e| {
+            ConstTypeError::CustomCheckFail(CustomCheckFailure::Message(e.to_string()))
+        })?;
+        let mut ty = module.get_type();
+        ty.transform(replacer)?;
+        Ok(CustomSerialized::new(ty, module.value().clone()).into())
+    });
+    migration.add_const_mapping(constants);
 }
 
 /// Maps each `tket.quantum@0.2.1` operation to its namesake in `tket.quantum@0.3.0`.
