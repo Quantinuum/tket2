@@ -1,6 +1,47 @@
 # Changelog
 
 
+## [0.30.2](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.30.1...tket-qsystem-v0.30.2) - 2026-12-04
+
+### New Features
+
+- Preserve cell reads and overwrites when lowering `Cell[Measurement]` to `Cell[Future[bool]]` on Helios and Sol ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
+## [0.30.1](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.30.0...tket-qsystem-v0.30.1) - 2026-11-24
+
+### Bug Fixes
+
+- Update `hugr` to 0.31.1 to fix deserialization of constant definitions ([#2182](https://github.com/Quantinuum/tket2/pull/2182))
+
+### Testing
+
+- Move the Guppy optimization tests to Python so they exercise the same pytket pass flow as Guppy ([#2144](https://github.com/Quantinuum/tket2/pull/2144))
+
+## [0.30.0](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.29.1...tket-qsystem-v0.30.0) - 2026-11-12
+
+This release fixes a memory leak when recording array results and updates to HUGR
+0.31.0. Custom `ArrayLowering` implementations must now release the original backing
+allocation through `free_array`, including for arrays with a nonzero offset.
+
+### Bug Fixes
+
+- [**breaking**] Release backing allocations after recording array results ([#2128](https://github.com/Quantinuum/tket2/pull/2128))
+
+### New Features
+
+- [**breaking**] Update `hugr` dependency to 0.31.0 ([#2156](https://github.com/Quantinuum/tket2/pull/2156))
+
+## [0.29.1](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.29.0...tket-qsystem-v0.29.1) - 2026-10-28
+
+### Bug Fixes
+
+- Add regression coverage for sharing helpers between repeated barriers ([#1995](https://github.com/Quantinuum/tket2/pull/1995))
+- Avoid generated helper symbol collisions ([#2081](https://github.com/Quantinuum/tket2/pull/2081))
+
+### Documentation
+
+- Use Oxford spelling consistently in public documentation ([#2016](https://github.com/Quantinuum/tket2/pull/2016))
+
 ## [0.29.0](https://github.com/Quantinuum/tket2/compare/tket-qsystem-v0.28.0...tket-qsystem-v0.29.0) - 2026-09-04
 
 ### New Features

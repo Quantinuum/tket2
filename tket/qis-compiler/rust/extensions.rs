@@ -6,6 +6,8 @@ use crate::hugr::llvm::custom::CodegenExtsMap;
 use crate::hugr::llvm::extension::int::IntCodegenExtension;
 use anyhow::{Context as _, Result};
 use tket::hugr::Hugr;
+use tket::llvm::cell::{CellCodegenExtension, DefaultCellCodegen};
+use tket::llvm::global_phase::GlobalPhaseCodegenExtension;
 use tket::llvm::rotation::RotationCodegenExtension;
 use tket_qsystem::QSystemPlatform;
 use tket_qsystem::extension::REGISTRY;
@@ -50,7 +52,11 @@ pub(crate) fn codegen_extensions(platform: QSystemPlatform) -> CodegenExtsMap<'s
     CodegenExtsBuilder::default()
         .add_prelude_extensions(prelude.clone())
         .add_extension(IntCodegenExtension::new(prelude.clone()))
-        .add_float_extensions()
+        .add_extension(CellCodegenExtension::new(DefaultCellCodegen::new(
+            prelude.clone(),
+            SeleneHeapArrayCodegen,
+        )))
+        .add_math_extensions() // This also adds the float extension
         .add_conversion_extensions()
         .add_logic_extensions()
         .add_extension(SeleneHeapArrayCodegen::LOWERING.codegen_extension())
@@ -65,6 +71,7 @@ pub(crate) fn codegen_extensions(platform: QSystemPlatform) -> CodegenExtsMap<'s
             SeleneHeapArrayCodegen::LOWERING,
         ))
         .add_extension(RotationCodegenExtension::new(prelude))
+        .add_extension(GlobalPhaseCodegenExtension)
         .add_extension(UtilsCodegenExtension)
         // State results use standard arrays.
         .add_extension(DebugCodegenExtension::new(SeleneHeapArrayCodegen::LOWERING))
@@ -75,3 +82,6 @@ pub(crate) fn codegen_extensions(platform: QSystemPlatform) -> CodegenExtsMap<'s
         ))
         .finish()
 }
+
+#[cfg(test)]
+mod cell_tests;

@@ -1,13 +1,12 @@
 [package]
 name = "tket"
-version = "0.22.0"
+version = "0.23.2"
 edition = { workspace = true }
 rust-version = { workspace = true }
 
 license = { workspace = true }
 readme = "README.md"
 documentation = "https://docs.rs/tket"
-homepage = { workspace = true }
 repository = { workspace = true }
 description = "Quantinuum's TKET Quantum Compiler"
 keywords = ["Quantum", "Quantinuum"]
@@ -69,7 +68,6 @@ rmp-serde = { workspace = true, optional = true }
 delegate = { workspace = true }
 csv = { workspace = true }
 chrono = { workspace = true }
-bytemuck = { workspace = true }
 crossbeam-channel = { workspace = true }
 tracing = { workspace = true }
 pest = { workspace = true }
@@ -77,6 +75,12 @@ pest_derive = { workspace = true }
 zstd = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
 num-rational = { workspace = true }
+pg-core = { workspace = true }
+pg-canonical-form = { workspace = true }
+pg-greedy-synth = { workspace = true }
+pg-optimise = { workspace = true }
+pg-t-optimize = { workspace = true }
+pg-rebase = { workspace = true }
 ascent = { version = "0.8.1", default-features = false }
 pastey = { workspace = true }
 thiserror = { workspace = true }

@@ -20,7 +20,7 @@
 //! should also be classical swap, not controlled-SWAP gate.
 //! The same is also applied to swap of arrays:
 //! `array.swap()` called in a controlled context is still classical swap.
-use super::{DirWire, ModifierResolver, ModifierResolverErrors};
+use super::{DirWire, ModifierResolver, ModifierResolverErrors, add_node_with_metadata};
 use hugr::{
     IncomingPort, OutgoingPort,
     builder::Dataflow,
@@ -79,7 +79,11 @@ impl<N: HugrNode> ModifierResolver<N> {
             BArrayUnsafeOpDef::r#return => BArrayUnsafeOpDef::borrow,
             _ => return Ok(false),
         };
-        let node = new_dfg.add_child_node(new_op_def.to_concrete(op.elem_ty, op.size));
+        let node = add_node_with_metadata(
+            new_dfg,
+            new_op_def.to_concrete(op.elem_ty, op.size),
+            h.node_metadata_map(n),
+        );
 
         // `borrow` and `return` are inverses. Under dagger, array and element
         // value-flow reverses while the index remains a forward classical input.
@@ -145,7 +149,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 }
             };
             let new_op = new_op_def.to_concrete(op.elem_ty, op.size);
-            let node = new_dfg.add_child_node(new_op);
+            let node = add_node_with_metadata(new_dfg, new_op, h.node_metadata_map(n));
             for port in h.all_node_ports(n) {
                 let wire = DirWire::new(node, port).reverse();
                 self.map_insert(DirWire(n, port), wire)?;
@@ -176,13 +180,21 @@ impl<N: HugrNode> ModifierResolver<N> {
                 self.add_node_no_modification(h, n, optype.clone(), new_dfg)?;
                 return Ok(true);
             }
-            new_dfg.add_child_node(BArrayFromArray::new(op.elem_ty, op.size))
+            add_node_with_metadata(
+                new_dfg,
+                BArrayFromArray::new(op.elem_ty, op.size),
+                h.node_metadata_map(n),
+            )
         } else if let Ok(op) = BArrayFromArray::from_extension_op(op) {
             if !self.modifiers().dagger || !self.qubit_finder.contains_element_type(&op.elem_ty) {
                 self.add_node_no_modification(h, n, optype.clone(), new_dfg)?;
                 return Ok(true);
             }
-            new_dfg.add_child_node(BArrayToArray::new(op.elem_ty, op.size))
+            add_node_with_metadata(
+                new_dfg,
+                BArrayToArray::new(op.elem_ty, op.size),
+                h.node_metadata_map(n),
+            )
         } else {
             return Ok(false);
         };

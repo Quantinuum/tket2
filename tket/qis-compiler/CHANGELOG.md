@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.5.3](https://github.com/Quantinuum/tket2/compare/qis-compiler-v0.5.2...qis-compiler-v0.5.3) (2026-11-24)
+
+### Features
+
+* Lower global phase operations to no-ops during LLVM code generation ([#2175](https://github.com/Quantinuum/tket2/pull/2175))
+* Resolve `power` modifiers with an unsigned 64-bit runtime exponent during QSystem lowering ([#2103](https://github.com/Quantinuum/tket2/pull/2103))
+
+### Bug Fixes
+
+* Apply modifiers to global phases inside classical dataflow graphs and conditionals ([#2162](https://github.com/Quantinuum/tket2/pull/2162))
+* Preserve order edges on `GlobalPhase` operations during modifier resolution ([#2171](https://github.com/Quantinuum/tket2/pull/2171))
+* Update the native HUGR dependency to 0.31.1 to fix deserialization of constant definitions ([#2182](https://github.com/Quantinuum/tket2/pull/2182))
+
+## [0.5.2](https://github.com/Quantinuum/tket2/compare/qis-compiler-v0.5.1...qis-compiler-v0.5.2) (2026-11-12)
+
+This release fixes modifier resolution and a memory leak when recording array
+results. It also reduces the cost of constant folding during compilation and
+updates to HUGR 0.31.0.
+
+### Bug Fixes
+
+- Avoid generated helper symbol collisions during lowering ([#2081](https://github.com/Quantinuum/tket2/pull/2081))
+- Resolve modifiers in functions reachable through calls ([#2098](https://github.com/Quantinuum/tket2/pull/2098))
+- Preserve qubit order when expanding controlled Toffoli ([#2123](https://github.com/Quantinuum/tket2/pull/2123))
+- Handle `UnpackTuple` and `MakeTuple` during modifier resolution ([#2127](https://github.com/Quantinuum/tket2/pull/2127))
+- Release backing allocations after recording array results ([#2128](https://github.com/Quantinuum/tket2/pull/2128))
+- Preserve global phases during modifier resolution ([#2138](https://github.com/Quantinuum/tket2/pull/2138))
+
+### Features
+
+- Update `hugr` dependency to 0.31.0 ([#2156](https://github.com/Quantinuum/tket2/pull/2156))
+
+### Performance Improvements
+
+- Reduce repeated dataflow analysis scans during constant folding ([#2150](https://github.com/Quantinuum/tket2/pull/2150))
+
+## [0.5.1](https://github.com/Quantinuum/tket2/compare/qis-compiler-v0.5.0...qis-compiler-v0.5.1) (2026-10-07)
+
+
+### Features
+
+* **qis-compiler:** Add `EmulationState` to manage extension passing ([#1986](https://github.com/Quantinuum/tket2/issues/1986)) ([1efd990](https://github.com/Quantinuum/tket2/commit/1efd9908ca010e03e75261a873dadc229a340951))
+* Bump to latest `hugr` and register `math` extension with QIS compiler ([#2037](https://github.com/Quantinuum/tket2/issues/2037)) ([93ea902](https://github.com/Quantinuum/tket2/commit/93ea902721daf8dd49fd5a6d517c13c3358818d9))
+
+
+### Bug Fixes
+
+* **qis-compiler:** Remove trim for trailing NUL byte from public bitcode ([#2064](https://github.com/Quantinuum/tket2/issues/2064)) ([c4093a3](https://github.com/Quantinuum/tket2/commit/c4093a3481e8c3575ff60eef6286088f90000a72))
+
+
+### Documentation
+
+* Use Oxford spelling consistently in public documentation ([#2016](https://github.com/Quantinuum/tket2/issues/2016)) ([c46d68d](https://github.com/Quantinuum/tket2/commit/c46d68d7fee4bb8630f59dfd255458184e9d28ba))
+
 ## [0.5.0](https://github.com/Quantinuum/tket2/compare/qis-compiler-v0.4.2...qis-compiler-v0.5.0) (2026-09-04)
 
 

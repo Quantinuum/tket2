@@ -1,5 +1,106 @@
 # Changelog
 
+## [0.15.18](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.17...tket-py-v0.15.18) (2026-12-04)
+
+### Features
+
+* Support HUGRs that use `tket.cell` for shared mutable storage ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+* Preserve cell reads and overwrites in `QSystemRebasePass` when lowering stored measurements to futures ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
+### Bug Fixes
+
+* Preserve source metadata during modifier resolution ([#2174](https://github.com/Quantinuum/tket2/pull/2174))
+* Keep `tket.cell.Map` operations and indirect calls during constant folding in `Normalize`, even when their results are unused ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+
+## [0.15.17](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.16...tket-py-v0.15.17) (2026-12-02)
+
+### Bug Fixes
+
+* Support `SetBits` operations in `PauliGraphResynthesis` ([#2125](https://github.com/Quantinuum/tket2/issues/2125)) ([b566382](https://github.com/Quantinuum/tket2/commit/b566382bb74e22af2e86fc69e9d3f7792528dbcb))
+* Skip regions with no qubits in `PauliGraphResynthesis` ([#2198](https://github.com/Quantinuum/tket2/issues/2198)) ([ee9a524](https://github.com/Quantinuum/tket2/commit/ee9a52467a055178c1572558064d9769df937204))
+
+### Documentation
+
+* Fix docstring formatting for `PauliGraphResynthesis` ([#2199](https://github.com/Quantinuum/tket2/issues/2199)) ([ecfbc7d](https://github.com/Quantinuum/tket2/commit/ecfbc7d44ecbcd439d279b2961bc3e5363467845))
+
+## [0.15.16](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.15...tket-py-v0.15.16) (2026-11-24)
+
+### Features
+
+* Resolve `power` modifiers in `Normalize` with an unsigned 64-bit runtime exponent ([#2103](https://github.com/Quantinuum/tket2/pull/2103))
+* Remove redundant tuple pack and unpack operations in either order in `Normalize` ([#2147](https://github.com/Quantinuum/tket2/pull/2147))
+
+### Bug Fixes
+
+* Apply modifiers to global phases inside classical dataflow graphs and conditionals ([#2162](https://github.com/Quantinuum/tket2/pull/2162))
+* Preserve order edges on `GlobalPhase` operations during modifier resolution ([#2171](https://github.com/Quantinuum/tket2/pull/2171))
+* Preserve order dependencies when removing redundant borrows and returns during normalization ([#2155](https://github.com/Quantinuum/tket2/pull/2155))
+* Prevent `Normalize` from panicking after merging control-flow blocks ([#2151](https://github.com/Quantinuum/tket2/pull/2151))
+* Update the native HUGR dependency to 0.31.1 to fix deserialization of constant definitions ([#2182](https://github.com/Quantinuum/tket2/pull/2182))
+* Update Portgraph to 0.16.4 to fix a `Normalize` panic when a tuple feeds both a used and an unused `UnpackTuple` ([#2183](https://github.com/Quantinuum/tket2/pull/2183))
+
+### Performance Improvements
+
+* Speed up constant folding in `Normalize` by avoiding repeated dataflow analysis scans ([#2150](https://github.com/Quantinuum/tket2/pull/2150))
+
+## [0.15.15](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.14...tket-py-v0.15.15) (2026-11-10)
+
+
+### Bug Fixes
+
+* Prevent macOS crashes when importing `tket` before `pytket` ([#2148](https://github.com/Quantinuum/tket2/pull/2148))
+* Don't delete non-local edges when applying `PytketHugrPass` to HUGRs with nested regions ([#2131](https://github.com/Quantinuum/tket2/pull/2131))
+* Preserve global phase operations during modifier resolution ([#2138](https://github.com/Quantinuum/tket2/pull/2138))
+* Handle `MakeTuple` and `UnpackTuple` carrying quantum data during modifier resolution ([#2127](https://github.com/Quantinuum/tket2/pull/2127))
+
+## [0.15.14](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.13...tket-py-v0.15.14) (2026-11-04)
+
+
+### Bug Fixes
+
+* Address Miri failures in bitvec and Crossbeam resynthesis ([#2116](https://github.com/Quantinuum/tket2/issues/2116)) ([1e37f79](https://github.com/Quantinuum/tket2/commit/1e37f7964bd72837f4456b2ee4b2fa69362c710f))
+* Preserve qubit order when expanding controlled Toffoli ([#2123](https://github.com/Quantinuum/tket2/issues/2123)) ([049245f](https://github.com/Quantinuum/tket2/commit/049245f17b53719ac7400c1c2ac032fd44caa0e1)), closes [#2122](https://github.com/Quantinuum/tket2/issues/2122)
+
+## [0.15.13](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.12...tket-py-v0.15.13) (2026-10-29)
+
+
+### Bug Fixes
+
+* Update modifier resolution functions to explore all function calls avoiding repetitions ([#2098](https://github.com/Quantinuum/tket2/issues/2098)) ([d3ab2c7](https://github.com/Quantinuum/tket2/commit/d3ab2c7fffe26bd219793029d5063e1c61656267))
+
+## [0.15.12](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.11...tket-py-v0.15.12) (2026-10-20)
+
+
+### Bug Fixes
+
+* Avoid generated helper symbol collisions ([#2081](https://github.com/Quantinuum/tket2/pull/2081))
+* Preserve opaque bit output dependencies ([#2085](https://github.com/Quantinuum/tket2/pull/2085))
+
+## [0.15.11](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.10...tket-py-v0.15.11) (2026-10-07)
+
+
+### Features
+
+* Add T-count optimization pass ([#2049](https://github.com/Quantinuum/tket2/issues/2049)) ([b23898f](https://github.com/Quantinuum/tket2/commit/b23898f0a808f715d33b24352e4d62653b0c94c2))
+* Bump to latest `hugr` and register `math` extension with QIS compiler ([#2037](https://github.com/Quantinuum/tket2/issues/2037)) ([93ea902](https://github.com/Quantinuum/tket2/commit/93ea902721daf8dd49fd5a6d517c13c3358818d9))
+
+## [0.15.10](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.9...tket-py-v0.15.10) (2026-09-30)
+
+
+### Features
+
+* Pauli Graph Resynthesis ([#2020](https://github.com/Quantinuum/tket2/issues/2020)) ([2737ab7](https://github.com/Quantinuum/tket2/commit/2737ab72d25d7374bf75406369382a3f44c9c700))
+
+
+### Bug Fixes
+
+* Incorrect Bit register name reuse in pytket encoder ([#2051](https://github.com/Quantinuum/tket2/issues/2051)) ([46493f5](https://github.com/Quantinuum/tket2/commit/46493f555809d282e25eb6089a07935c5e10ed11))
+
+
+### Documentation
+
+* Use Oxford spelling consistently in public documentation ([#2016](https://github.com/Quantinuum/tket2/issues/2016)) ([c46d68d](https://github.com/Quantinuum/tket2/commit/c46d68d7fee4bb8630f59dfd255458184e9d28ba))
+
 ## [0.15.9](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.8...tket-py-v0.15.9) (2026-09-07)
 
 

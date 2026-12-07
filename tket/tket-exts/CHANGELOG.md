@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.14.4](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.3...tket-exts-v0.14.4) (2026-12-04)
+
+### Features
+
+* Add the `tket.cell` extension for shared mutable storage ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+
+### Dependencies
+
+* Raise the minimum `hugr` version to 0.18.8 ([#2037](https://github.com/Quantinuum/tket2/pull/2037))
+
+## [0.14.3](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.2...tket-exts-v0.14.3) (2026-09-17)
+
+
+### Features
+
+* Add pauli_exp extension ([#1996](https://github.com/Quantinuum/tket2/issues/1996)) ([d7d0bd3](https://github.com/Quantinuum/tket2/commit/d7d0bd3739ab903fa0bb9b97f8de12ed3cf4daae))
+
 ## [0.14.2](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.1...tket-exts-v0.14.2) (2026-09-04)
 
 

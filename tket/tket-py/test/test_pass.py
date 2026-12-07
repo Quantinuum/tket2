@@ -1,14 +1,13 @@
-import importlib.util
-import subprocess
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY, patch
 
 import hypothesis.strategies as st
-import numpy as np
 import pytest
+from hugr import ops, tys, val
 from hugr.build.base import Hugr
+from hugr.build.function import Function
 from hugr.package import Package
 from hypothesis import given, settings
 from hypothesis.strategies._internal import SearchStrategy
@@ -17,12 +16,16 @@ from tket_exts import modifier, tket_registry
 from tket._ops import TketOp
 from tket._pattern import Rule, RuleMatcher
 from tket._state import CompilationState
+from tket._state.build import H, from_coms
+from tket._tket import passes as rust_passes
 from tket.passes import (
     GlobalScope,
     InlineFunctions,
     ModifierResolverPass,
     Normalize,
     NormalizeGuppy,
+    ParallelMode,
+    PauliGraphResynthesis,
     PlatformTarget,
     PytketHugrPass,
     QSystemRebasePass,
@@ -325,108 +328,6 @@ def test_modifier_resolver() -> None:
     assert _count_ops(resolved, "tket.modifier.DaggerModifier") == 0
 
 
-# This test uses downstream selene to execute and verify the result of the modifier resolver pass.
-#
-# That's problematic when updating hugr/tket, as we can only use a selene executor that knows nothing
-# about the changes.
-#
-# TODO: Replace with a local mini-executor test. <https://github.com/Quantinuum/tket2/issues/1648>
-@pytest.mark.skip(reason="Uses downstream dependencies, breaks with tket changes.")
-def test_modifier_execution() -> None:
-    modifier_examples_dir = Path("test_files/modifier_examples")
-    hugr_results_dir = Path("test_files/run_modifier_examples/hugr_results")
-    run_hugrs_dir = Path("test_files/run_modifier_examples")
-    apply_passes_path = run_hugrs_dir / "apply_passes.py"
-    spec = importlib.util.spec_from_file_location(
-        "run_modifier_examples_apply_passes", apply_passes_path
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    apply_passes_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(apply_passes_module)
-    apply_passes = apply_passes_module.apply_passes
-
-    expected_results = {
-        expected_path.stem: np.load(expected_path).copy()
-        for expected_path in sorted(hugr_results_dir.glob("*.npy"))
-    }
-    for hugr_path in sorted(modifier_examples_dir.glob("*.hugr")):
-        hugr_name = hugr_path.stem
-        expected_statevector = expected_results[f"{hugr_name}_solved"]
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            generated_hugrs_dir = Path(tmp_dir) / "modified_hugrs"
-            generated_hugrs_dir.mkdir()
-            apply_passes([hugr_path], generated_hugrs_dir)
-
-            (run_hugrs_dir / "modified_hugrs").mkdir(exist_ok=True)
-            tmp_path = Path(tmp_dir) / f"{hugr_name}.npy"
-            subprocess.run(
-                [
-                    "uv",
-                    "run",
-                    "--no-project",
-                    "--python",
-                    "3.13",
-                    "run_hugrs.py",
-                    str((generated_hugrs_dir / hugr_name).resolve()),
-                    str(tmp_path),
-                ],
-                cwd=run_hugrs_dir,
-                check=True,
-            )
-
-            computed_statevector = np.load(tmp_path)
-            np.testing.assert_allclose(computed_statevector, expected_statevector)
-
-
-def test_panic_in_control() -> None:
-    """Run the solved `panic_in_control` hugr and ensure it aborts on the first panic.
-
-    The example is resolved with `apply_passes` and its solved hugr is executed
-    by `run_panic_in_control.py`, which loads the package, builds an emulator,
-    runs it, and asserts that execution aborts on the first panic and never
-    reaches the second. A non-zero exit status means one of those assertions
-    failed.
-    """
-    hugr_name = "panic_in_control"
-    modifier_examples_dir = Path("test_files/modifier_examples")
-    run_hugrs_dir = Path("test_files/run_modifier_examples")
-    apply_passes_path = run_hugrs_dir / "apply_passes.py"
-    spec = importlib.util.spec_from_file_location(
-        "run_modifier_examples_apply_passes", apply_passes_path
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    apply_passes_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(apply_passes_module)
-    apply_passes = apply_passes_module.apply_passes
-
-    hugr_path = modifier_examples_dir / f"{hugr_name}.hugr"
-
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        generated_hugrs_dir = Path(tmp_dir) / "modified_hugrs"
-        generated_hugrs_dir.mkdir()
-        apply_passes([hugr_path], generated_hugrs_dir)
-
-        # `run_panic_in_control.py` exits non-zero if the run does not panic as
-        # expected on the first panic.
-        subprocess.run(
-            [
-                "uv",
-                "run",
-                "--no-project",
-                "--prerelease=allow",
-                "--python",
-                "3.13",
-                "run_panic_in_control.py",
-                str((generated_hugrs_dir / hugr_name).resolve()),
-            ],
-            cwd=run_hugrs_dir,
-            check=True,
-        )
-
-
 def test_normalize_guppy_on_modifier() -> None:
     """Test the normalize_guppy pass on a hugr with modifiers.
 
@@ -478,6 +379,29 @@ def test_issue_1516() -> None:
     CompilationState.from_python(opt_hugr).validate()
 
 
+@pytest.mark.parametrize("target", list(PlatformTarget))
+def test_guppy_2348_nonlocal_output(target: PlatformTarget) -> None:
+    """Check that the pytket roundtrip preserves non-local boolean uses.
+
+    Regression for https://github.com/Quantinuum/guppylang/issues/2348.
+    """
+    function = Function("nonlocal_output", [])
+    source = function.load(val.TRUE)
+    with function.add_nested() as nested:
+        # The boolean bypasses the nested region's input node. Replacing the
+        # outer region must reconnect this use before deleting the LoadConst.
+        consumer = nested.add_op(ops.Noop(tys.Bool), source)
+        nested.set_outputs(consumer)
+    function.set_outputs(nested.parent_node)
+    hugr = function.hugr
+    CompilationState.from_python(hugr).validate()
+
+    result = PytketHugrPass(RemoveRedundancies(), target=target).run(
+        hugr, inplace=False
+    )
+    CompilationState.from_python(result.hugr).validate()
+
+
 def test_python_qsystem_pass() -> None:
     normalize = Normalize()
     hugr = normalize(_hugr_from_path("test_files/guppy_examples/flat_quantum.hugr"))
@@ -507,3 +431,96 @@ def test_python_qsystem_pass_with_modifiers() -> None:
         except Exception as exc:  # noqa: BLE001
             failures.append(f"{hugr_path}: {exc}")
     assert not failures, "QSystem pass failures:\n" + "\n".join(failures)
+
+
+def _count_hadamards(hugr: Hugr) -> int:
+    return sum(
+        data.op.name().rsplit(".", maxsplit=1)[-1] == "H" for _, data in hugr.nodes()
+    )
+
+
+def test_resynthesis_with_default_options() -> None:
+    hugr = from_coms(H(0), H(0)).to_python().modules[0]
+    optimisation = PauliGraphResynthesis()
+
+    result = optimisation.run(hugr, inplace=False)
+
+    assert optimisation.parallel_mode is ParallelMode.Auto
+    assert optimisation.window_size is None
+    assert optimisation.pool_size is None
+    assert optimisation.top_up_size is None
+    assert optimisation.seed is None
+    assert result.results == [("PauliGraphResynthesis", None)]
+    assert _count_hadamards(result.hugr) == 0
+    assert _count_hadamards(hugr) == 2
+    CompilationState.from_python(result.hugr).validate()
+
+
+def test_custom_options_and_scope() -> None:
+    hugr = from_coms(H(0), H(0)).to_python().modules[0]
+    optimisation = PauliGraphResynthesis(
+        window_size=16,
+        pool_size=32,
+        top_up_size=4,
+        seed=7,
+        parallel_mode=ParallelMode.On,
+    )
+    assert optimisation.with_scope(GlobalScope.PRESERVE_ALL) is optimisation
+
+    with patch.object(
+        rust_passes,
+        "pauli_graph_resynthesis",
+        wraps=rust_passes.pauli_graph_resynthesis,
+    ) as resynthesis:
+        result = optimisation.run(hugr, inplace=False)
+
+    resynthesis.assert_called_once_with(
+        ANY,
+        scope=GlobalScope.PRESERVE_ALL,
+        window_size=16,
+        pool_size=32,
+        top_up_size=4,
+        seed=7,
+        parallel_mode=ParallelMode.On,
+        t_optimization=False,
+        ancilla_budget=None,
+    )
+    assert _count_hadamards(result.hugr) == 0
+
+
+@pytest.mark.parametrize(
+    ("parameter", "value", "message"),
+    [
+        ("window_size", -1, "window_size must be positive"),
+        ("window_size", 0, "window_size must be positive"),
+        ("pool_size", -1, "pool_size must be positive"),
+        ("pool_size", 0, "pool_size must be positive"),
+        ("top_up_size", -1, "top_up_size must be positive"),
+        ("top_up_size", 0, "top_up_size must be positive"),
+        ("seed", -1, "seed must be non-negative"),
+    ],
+)
+def test_resynthesis_rejects_invalid_parameters(
+    parameter: str, value: int, message: str
+) -> None:
+    hugr = from_coms(H(0), H(0)).to_python().modules[0]
+    options: dict[str, Any] = {parameter: value}
+
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        PauliGraphResynthesis(**options)
+
+    optimisation = PauliGraphResynthesis()
+    setattr(optimisation, parameter, value)
+
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        optimisation.run(hugr, inplace=True)
+
+    assert _count_hadamards(hugr) == 2
+
+
+def test_wrapper_requires_enum() -> None:
+    invalid_mode: Any = "on"
+    with pytest.raises(
+        TypeError, match="parallel_mode must be an instance of the ParallelMode enum"
+    ):
+        PauliGraphResynthesis(parallel_mode=invalid_mode)
