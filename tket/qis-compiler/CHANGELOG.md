@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.4](https://github.com/Quantinuum/tket2/compare/qis-compiler-v0.5.3...qis-compiler-v0.5.4) (2026-12-04)
+
+### Features
+
+* Compile HUGRs that use `tket.cell` for shared mutable storage on Helios and Sol ([#2190](https://github.com/Quantinuum/tket2/pull/2190), [#2191](https://github.com/Quantinuum/tket2/pull/2191))
+* Preserve cell reads and overwrites when lowering stored measurements to futures ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
+### Bug Fixes
+
+* Keep `tket.cell.Map` operations and indirect calls during constant folding, even when their results are unused ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+* Preserve source metadata during modifier resolution ([#2174](https://github.com/Quantinuum/tket2/pull/2174))
+
 ## [0.5.3](https://github.com/Quantinuum/tket2/compare/qis-compiler-v0.5.2...qis-compiler-v0.5.3) (2026-11-24)
 
 ### Features
