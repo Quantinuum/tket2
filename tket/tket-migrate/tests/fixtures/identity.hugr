@@ -1,0 +1,13 @@
+HUGRiHJv)@[](hugr 0)
+
+(mod)
+
+(define-func private _1 (core.fn [(core.adt [[] []])] [(core.adt [[] []])])
+  (meta (core.title "main"))
+  (dfg [%_1] [%_2]
+    (signature (core.fn [(core.adt [[] []])] [(core.adt [[] []])]))
+    (dfg [%_1] [%_2]
+      (signature (core.fn [(core.adt [[] []])] [(core.adt [[] []])]))
+      (meta core.entrypoint)
+      (dfg [%_3] [%_3]
+        (signature (core.fn [(core.adt [[] []])] [(core.adt [[] []])]))))))

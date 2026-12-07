@@ -103,6 +103,11 @@ gen-extensions:
     cargo run -p tket-qsystem gen-extensions -o tket/tket-exts/src/tket_exts/data --unversioned
     cargo run -p tket-qsystem gen-extensions -o tket/tket-migrate/extensions
 
+# Regenerate all HUGRs used by the extension migration tests.
+[working-directory: 'tket/tket-migrate/tests/fixtures']
+gen-migration-fixtures:
+    uv run --script generate_fixtures.py
+
 # Update snapshot tests for both rust and python (requires `cargo-insta`)
 update-snapshots: update-snapshots-rs update-snapshots-py
 # Interactively update snapshot tests (requires `cargo-insta`)

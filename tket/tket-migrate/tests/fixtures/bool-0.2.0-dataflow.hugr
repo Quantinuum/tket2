@@ -1,0 +1,79 @@
+HUGRiHJv)@[{"version": "0.2.0", "name": "tket.bool", "types": {"bool": {"extension": "tket.bool", "name": "bool", "description": "An opaque bool type", "params": [], "bound": {"b": "Explicit", "bound": "C"}}}, "operations": {"and": {"extension": "tket.bool", "name": "and", "description": "Logical AND between two tket.bools.", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}, {"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}], "output": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}]}}, "binary": false, "lower_funcs": []}, "eq": {"extension": "tket.bool", "name": "eq", "description": "Equality between two tket.bools.", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}, {"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}], "output": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}]}}, "binary": false, "lower_funcs": []}, "make_opaque": {"extension": "tket.bool", "name": "make_opaque", "description": "Convert a Hugr bool_t (a unit sum) into an tket.bool.", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Sum", "s": "Unit", "size": 2}], "output": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}]}}, "binary": false, "lower_funcs": []}, "not": {"extension": "tket.bool", "name": "not", "description": "Negation of a tket.bool.", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}], "output": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}]}}, "binary": false, "lower_funcs": []}, "or": {"extension": "tket.bool", "name": "or", "description": "Logical OR between two tket.bools.", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}, {"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}], "output": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}]}}, "binary": false, "lower_funcs": []}, "read": {"extension": "tket.bool", "name": "read", "description": "Convert a tket.bool into a Hugr bool_t (a unit sum).", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}], "output": [{"t": "Sum", "s": "Unit", "size": 2}]}}, "binary": false, "lower_funcs": []}, "xor": {"extension": "tket.bool", "name": "xor", "description": "Logical XOR between two tket.bools.", "misc": {}, "signature": {"params": [], "body": {"t": "G", "input": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}, {"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}], "output": [{"t": "Opaque", "extension": "tket.bool", "id": "bool", "args": [], "bound": "C"}]}}, "binary": false, "lower_funcs": []}}}](hugr 0)
+
+(mod)
+
+(define-func
+  private
+  _1
+  (core.fn
+    [(core.adt [[] []])
+     (core.adt [[] []])
+     (core.adt [[] []])
+     (core.adt [[] []])
+     (core.adt [[] []])]
+    [(core.adt [[] []])])
+  (meta (core.title "main"))
+  (dfg [%_1 %_2 %_3 %_4 %_5] [%_6]
+    (signature
+      (core.fn
+        [(core.adt [[] []])
+         (core.adt [[] []])
+         (core.adt [[] []])
+         (core.adt [[] []])
+         (core.adt [[] []])]
+        [(core.adt [[] []])]))
+    (dfg [%_1 %_2 %_3 %_4 %_5] [%_6]
+      (signature
+        (core.fn
+          [(core.adt [[] []])
+           (core.adt [[] []])
+           (core.adt [[] []])
+           (core.adt [[] []])
+           (core.adt [[] []])]
+          [(core.adt [[] []])]))
+      (meta core.entrypoint)
+      (dfg [%_7 %_8 %_9 %_10 %_11] [%_12]
+        (signature
+          (core.fn
+            [(core.adt [[] []])
+             (core.adt [[] []])
+             (core.adt [[] []])
+             (core.adt [[] []])
+             (core.adt [[] []])]
+            [(core.adt [[] []])]))
+        (tket.bool.make_opaque [%_7] [%_13]
+          (signature (core.fn [(core.adt [[] []])] [tket.bool.bool])))
+        (tket.bool.make_opaque [%_8] [%_14]
+          (signature (core.fn [(core.adt [[] []])] [tket.bool.bool])))
+        (tket.bool.make_opaque [%_9] [%_15]
+          (signature (core.fn [(core.adt [[] []])] [tket.bool.bool])))
+        (tket.bool.make_opaque [%_10] [%_16]
+          (signature (core.fn [(core.adt [[] []])] [tket.bool.bool])))
+        (tket.bool.make_opaque [%_11] [%_17]
+          (signature (core.fn [(core.adt [[] []])] [tket.bool.bool])))
+        (tket.bool.not [%_13] [%_18]
+          (signature (core.fn [tket.bool.bool] [tket.bool.bool])))
+        (tket.bool.and [%_18 %_14] [%_19]
+          (signature
+            (core.fn [tket.bool.bool tket.bool.bool] [tket.bool.bool])))
+        (tket.bool.eq [%_19 %_15] [%_20]
+          (signature
+            (core.fn [tket.bool.bool tket.bool.bool] [tket.bool.bool])))
+        (tket.bool.or [%_20 %_16] [%_21]
+          (signature
+            (core.fn [tket.bool.bool tket.bool.bool] [tket.bool.bool])))
+        (tket.bool.xor [%_21 %_17] [%_22]
+          (signature
+            (core.fn [tket.bool.bool tket.bool.bool] [tket.bool.bool])))
+        ((core.load_const
+            tket.bool.bool
+            (compat.const_json
+              tket.bool.bool
+              "{\"c\":\"ConstBool\",\"v\":true}"))
+          [] [%_24]
+          (signature (core.fn [] [tket.bool.bool])))
+        (tket.bool.and [%_22 %_24] [%_25]
+          (signature
+            (core.fn [tket.bool.bool tket.bool.bool] [tket.bool.bool])))
+        (tket.bool.read [%_25] [%_12]
+          (signature (core.fn [tket.bool.bool] [(core.adt [[] []])])))))))

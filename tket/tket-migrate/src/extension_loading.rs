@@ -125,7 +125,7 @@ fn local_registry() -> ExtensionRegistry {
 /// the row itself. Translate that encoding in the original compute snapshots;
 /// current HUGR would otherwise interpret it as a nested list.
 /// The bundled GPU and WASM snapshots are unchanged from the parent of
-/// TKET commit `68e7fd76705f3e221deaeea9b602c16ec9c6046b` (PR #1580).
+/// see PR:  https://github.com/Quantinuum/tket2/pull/1580/.
 fn normalize_legacy_compute_rows(value: &mut serde_json::Value) {
     use serde_json::Value;
 
