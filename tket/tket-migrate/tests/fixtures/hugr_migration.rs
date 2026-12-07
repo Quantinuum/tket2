@@ -182,31 +182,20 @@ fn valid_mapping_for_unused_operation_preserves_graph() -> Result<(), Box<dyn Er
     Ok(())
 }
 
-/// Migrate GPU and WASM packages built with hugr 0.16.0 and the bundled legacy definitions.
-/// Check the four operation versions, the `decode` lookup, and the wires from
-/// the module, context, and integer argument through to the returned result.
+/// Resolve the four operations in each `decode` graph at the legacy version,
+/// then verify both migration APIs upgrade them and preserve the call's wiring.
 #[test]
-fn migrate_historical_compute_graphs() {
-    for (bytes, name, version) in [
-        (
-            include_bytes!("gpu-0.1.1.hugr").as_slice(),
-            "tket.gpu",
-            Version::new(0, 2, 0),
-        ),
-        (
-            include_bytes!("wasm-0.4.1.hugr").as_slice(),
-            "tket.wasm",
-            Version::new(0, 5, 0),
-        ),
-    ] {
-        let hugr = migrate_bytes_default(bytes).unwrap();
-        hugr.validate().unwrap();
-        let operations = extension_ops(&hugr).collect::<Vec<_>>();
-        assert_eq!(operations.len(), 4);
+fn migrate_historical_compute_graphs() -> Result<(), Box<dyn Error>> {
+    use crate::extension_loading::LOCAL_REGISTRY;
+
+    /// Check that each of the four expected operations occurs once and belongs to
+    /// the specified extension version. Checking the legacy version first catches
+    /// fixtures that already resolve to the target version before migration.
+    fn check_operations(hugr: &Hugr, name: &str, version: &Version) {
         let mut names = Vec::new();
-        for operation in operations {
+        for operation in extension_ops(hugr) {
             assert_eq!(operation.extension_id().to_string(), name);
-            assert_eq!(operation.extension_version(), version);
+            assert_eq!(&operation.extension_version(), version);
             names.push(operation.unqualified_id());
         }
         names.sort_unstable();
@@ -214,36 +203,65 @@ fn migrate_historical_compute_graphs() {
             names,
             ["call", "dispose_context", "lookup_by_name", "read_result"]
         );
-
-        let [input, output] = hugr.get_io(hugr.entrypoint()).unwrap();
-        let (read, port) = hugr.single_linked_output(output, 0).unwrap();
-        assert_eq!(port, 1.into());
-        let (call, _) = hugr.single_linked_output(read, 0).unwrap();
-        let (lookup, _) = hugr.single_linked_output(call, 1).unwrap();
-        assert_eq!(
-            hugr.single_linked_output(lookup, 0),
-            Some((input, 0.into()))
-        );
-        assert_eq!(hugr.single_linked_output(call, 0), Some((input, 1.into())));
-        assert_eq!(hugr.single_linked_output(call, 2), Some((input, 2.into())));
-        assert_eq!(
-            hugr.get_optype(read)
-                .as_extension_op()
-                .unwrap()
-                .unqualified_id(),
-            "read_result"
-        );
-        assert_eq!(
-            hugr.get_optype(call)
-                .as_extension_op()
-                .unwrap()
-                .unqualified_id(),
-            "call"
-        );
-        let lookup = hugr.get_optype(lookup).as_extension_op().unwrap();
-        assert_eq!(lookup.unqualified_id(), "lookup_by_name");
-        assert_eq!(lookup.args()[0], "decode".into());
     }
+
+    for (bytes, name, old, new) in [
+        (
+            include_bytes!("gpu-0.1.1.hugr").as_slice(),
+            "tket.gpu",
+            Version::new(0, 1, 1),
+            Version::new(0, 2, 0),
+        ),
+        (
+            include_bytes!("wasm-0.4.1.hugr").as_slice(),
+            "tket.wasm",
+            Version::new(0, 4, 1),
+            Version::new(0, 5, 0),
+        ),
+    ] {
+        // The fixture uses unversioned symbols. Supply only the legacy compute
+        // definition, with its historical type rows normalized for this loader.
+        let mut registry = hugr::std_extensions::STD_REG.clone();
+        registry.register(LOCAL_REGISTRY.get_exact(name, &old).unwrap().clone());
+        let source = Hugr::load(bytes, Some(&registry))?;
+        check_operations(&source, name, &old);
+
+        let migrated = migrate_from_hugr_and_bytes(source)?;
+        // Also check that the original unversioned package still loads end to end.
+        for hugr in migrated.into_iter().chain([migrate_bytes_default(bytes)?]) {
+            check_operations(&hugr, name, &new);
+
+            let [input, output] = hugr.get_io(hugr.entrypoint()).unwrap();
+            let (read, port) = hugr.single_linked_output(output, 0).unwrap();
+            assert_eq!(port, 1.into());
+            let (call, _) = hugr.single_linked_output(read, 0).unwrap();
+            let (lookup, _) = hugr.single_linked_output(call, 1).unwrap();
+            assert_eq!(
+                hugr.single_linked_output(lookup, 0),
+                Some((input, 0.into()))
+            );
+            assert_eq!(hugr.single_linked_output(call, 0), Some((input, 1.into())));
+            assert_eq!(hugr.single_linked_output(call, 2), Some((input, 2.into())));
+            assert_eq!(
+                hugr.get_optype(read)
+                    .as_extension_op()
+                    .unwrap()
+                    .unqualified_id(),
+                "read_result"
+            );
+            assert_eq!(
+                hugr.get_optype(call)
+                    .as_extension_op()
+                    .unwrap()
+                    .unqualified_id(),
+                "call"
+            );
+            let lookup = hugr.get_optype(lookup).as_extension_op().unwrap();
+            assert_eq!(lookup.unqualified_id(), "lookup_by_name");
+            assert_eq!(lookup.args()[0], "decode".into());
+        }
+    }
+    Ok(())
 }
 
 /// Load each fixture with only its bundled legacy compute definition. The context
