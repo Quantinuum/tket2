@@ -4,7 +4,10 @@ use crate::{
     default_maps::DEFAULT_MIGRATION,
     error::MigrationError,
     extension_loading::LOCAL_REGISTRY,
-    update_maps::{ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, VersionedMapping},
+    update_maps::{
+        ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, TypeReplacementTemplate,
+        VersionedMapping,
+    },
 };
 use hugr::{Hugr, HugrView};
 use tket::passes::{ComposablePass, ReplaceTypes};
@@ -48,11 +51,20 @@ impl Migration {
         // Retain the input definitions before replacements update the graph's registry.
         let mut registry = LOCAL_REGISTRY.clone();
         registry.extend(hugr.extensions());
-        let mut replacer = ReplaceTypes::new_with_op_version_matching(true);
+        let mut replacer = ReplaceTypes::new_with_version_matching(true);
 
         for (old_type, new_type) in self.type_mappings.iter().flat_map(VersionedMapping::iter) {
-            let old_type = old_type.get_type()?;
-            replacer.set_replace_type(old_type, new_type.clone());
+            match new_type {
+                TypeReplacementTemplate::Simple(ty) => {
+                    replacer.set_replace_type(old_type.get_type()?, ty.clone());
+                }
+                TypeReplacementTemplate::Parametrized(replacement) => {
+                    let replacement = replacement.clone();
+                    replacer.set_replace_parametrized_type(old_type.get_type_def()?, move |args| {
+                        replacement(args)
+                    });
+                }
+            }
         }
 
         for (old_element, replacement_template) in
@@ -86,8 +98,9 @@ impl Migration {
 
 /// Upgrades `tket.quantum@0.2.1` operations to `0.3.0` and migrates
 /// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
-/// Also upgrades `tket.gpu@0.1.1` to `0.2.0` and `tket.wasm@0.4.1` to `0.5.0`,
-/// preserving operation names and arguments.
+/// GPU and WASM operations and their `module`, `context`, `func`, and `result` handles
+/// migrate from `0.1.1` to `0.2.0` and `0.4.1` to `0.5.0`, respectively.
+/// Types inside function and result handles migrate recursively.
 ///
 /// Returns the validated HUGR after resolving extension definitions against the bundled
 /// registry combined with the input HUGR's definitions.

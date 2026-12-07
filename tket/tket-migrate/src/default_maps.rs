@@ -15,6 +15,7 @@ use crate::extension_loading::{get_extension, get_extension_op_by_name};
 use crate::hugr_migration::Migration;
 use crate::update_maps::{
     ConstMapping, OpMapping, OpReplacementTemplate, SimpleTemplate, TypeMapping,
+    TypeReplacementTemplate,
 };
 use tket::passes::replace_types::NodeTemplate;
 
@@ -26,27 +27,34 @@ impl Default for Migration {
         let mut migration = Migration::new();
         migration.add_op_mapping(get_tket_quantum_op_map());
         migration.add_op_mapping(get_bool_op_map());
-        migration.add_op_mapping(get_compute_op_map(
+        add_compute_mappings(
+            &mut migration,
             "tket.gpu",
             Version::new(0, 1, 1),
             Version::new(0, 2, 0),
-        ));
-        migration.add_op_mapping(get_compute_op_map(
+        );
+        add_compute_mappings(
+            &mut migration,
             "tket.wasm",
             Version::new(0, 4, 1),
             Version::new(0, 5, 0),
-        ));
+        );
         migration.add_type_mapping(get_bool_type_map());
         migration.add_const_mapping(get_bool_const_map());
         migration
     }
 }
 
-/// Maps compute operations to their namesakes, preserving their arguments.
-fn get_compute_op_map(name: &str, old_version: Version, new_version: Version) -> OpMapping {
+/// Upgrades compute operations and handle types, preserving their migrated arguments.
+fn add_compute_mappings(
+    migration: &mut Migration,
+    name: &str,
+    old_version: Version,
+    new_version: Version,
+) {
     let old_extension = get_extension(name, &old_version).unwrap();
     let new_extension = get_extension(name, &new_version).unwrap();
-    let mut mapping = OpMapping::new(name.into(), old_version);
+    let mut mapping = OpMapping::new(name.into(), old_version.clone());
     for (name, _) in old_extension.operations() {
         mapping.insert(
             name.as_str(),
@@ -56,7 +64,24 @@ fn get_compute_op_map(name: &str, old_version: Version, new_version: Version) ->
             })),
         );
     }
-    mapping
+    migration.add_op_mapping(mapping);
+
+    let mut types = TypeMapping::new(name.into(), old_version);
+    for (type_name, _) in old_extension.types() {
+        let target = new_extension.get_type(type_name).unwrap();
+        types.insert(
+            type_name.as_str(),
+            TypeReplacementTemplate::Parametrized(Arc::new(move |args| {
+                Some(
+                    target
+                        .instantiate(args.to_vec())
+                        .expect("Both compute versions accept the same handle type arguments")
+                        .into(),
+                )
+            })),
+        );
+    }
+    migration.add_type_mapping(types);
 }
 
 /// Maps each `tket.quantum@0.2.1` operation to its namesake in `tket.quantum@0.3.0`.
@@ -175,7 +200,7 @@ fn get_bool_op_map() -> OpMapping {
 /// Maps `tket.bool@0.2.0::bool` to the type returned by [`bool_t`].
 fn get_bool_type_map() -> TypeMapping {
     let mut mapping = TypeMapping::new("tket.bool".into(), Version::new(0, 2, 0));
-    mapping.insert("bool", bool_t());
+    mapping.insert("bool", TypeReplacementTemplate::Simple(bool_t()));
     mapping
 }
 

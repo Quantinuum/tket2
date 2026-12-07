@@ -4,7 +4,8 @@
 //! [`migrate_bytes_default`] to load and migrate a serialized HUGR.
 //! Both use bundled extension definitions and the default migration rules to
 //! update legacy TKET quantum and boolean operations, the opaque boolean type, and its constants.
-//! GPU `0.1.1` and WASM `0.4.1` operations are upgraded to `0.2.0` and `0.5.0`.
+//! GPU `0.1.1` and WASM `0.4.1` operations and handle types are upgraded to
+//! `0.2.0` and `0.5.0`, respectively.
 //! The migrated HUGR is validated before being returned.
 //!
 //! ```

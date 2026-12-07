@@ -75,7 +75,6 @@ fn local_registry() -> ExtensionRegistry {
         include_str!("../extensions/tket/futures-0.2.0.json"),
         include_str!("../extensions/tket/global_phase-0.1.0.json"),
         include_str!("../extensions/tket/globals-0.1.0.json"),
-        include_str!("../extensions/tket/gpu-0.1.1.json"),
         include_str!("../extensions/tket/gpu-0.2.0.json"),
         include_str!("../extensions/tket/guppy-0.2.0.json"),
         include_str!("../extensions/tket/measurement-0.1.0.json"),
@@ -90,28 +89,34 @@ fn local_registry() -> ExtensionRegistry {
         include_str!("../extensions/tket/quantum-0.3.0.json"),
         include_str!("../extensions/tket/result-0.2.0.json"),
         include_str!("../extensions/tket/rotation-0.2.0.json"),
-        include_str!("../extensions/tket/wasm-0.4.1.json"),
         include_str!("../extensions/tket/wasm-0.5.0.json"),
     ]
-    .into_iter()
+    .map(|json| {
+        serde_json::from_str::<Extension>(json)
+            .expect("Bundled extension declarations must be valid JSON")
+    });
+
+    // Legacy compute signatures refer to their own handles without version tags.
+    // Resolve them here so a legacy operation expects handles of its own version.
+    let compute_extensions = [
+        include_str!("../extensions/tket/gpu-0.1.1.json"),
+        include_str!("../extensions/tket/wasm-0.4.1.json"),
+    ]
     .map(|json| {
         let mut declaration: serde_json::Value =
             serde_json::from_str(json).expect("Bundled extension declarations must be valid JSON");
-        if matches!(
-            (
-                declaration["name"].as_str(),
-                declaration["version"].as_str()
-            ),
-            (Some("tket.gpu"), Some("0.1.1")) | (Some("tket.wasm"), Some("0.4.1"))
-        ) {
-            normalize_legacy_compute_rows(&mut declaration);
-        }
+        normalize_legacy_compute_rows(&mut declaration);
         serde_json::from_value::<Extension>(declaration)
             .expect("Bundled extension declarations must be valid JSON")
-    })
-    .collect::<Vec<_>>();
+    });
+    let compute_registry = ExtensionRegistry::new_with_extension_resolution(
+        compute_extensions,
+        &(&*hugr::std_extensions::STD_REG).into(),
+    )
+    .expect("Legacy GPU and WASM handles must resolve to their own extension versions");
 
     let mut registry = tket::extension::REGISTRY.clone();
+    registry.extend(compute_registry);
 
     let legacy_registry =
         ExtensionRegistry::new_with_extension_resolution(legacy_extensions, &(&registry).into())

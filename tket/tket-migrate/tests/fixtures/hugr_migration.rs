@@ -246,6 +246,66 @@ fn migrate_historical_compute_graphs() {
     }
 }
 
+/// Load each fixture with only its bundled legacy compute definition. The context
+/// consumed by `dispose_context` and the nested result handle passed through the
+/// graph must both acquire the target version, including the function's type rows.
+#[test]
+fn migrate_legacy_compute_handle_types() -> Result<(), Box<dyn Error>> {
+    use crate::extension_loading::get_extension;
+    use hugr::types::{Signature, Type, TypeArg};
+
+    fn signature(ext: &Extension) -> Result<Signature, Box<dyn Error>> {
+        let context = Type::from(ext.get_type("context").unwrap().instantiate([])?);
+        let module = Type::from(ext.get_type("module").unwrap().instantiate([])?);
+        let func = ext.get_type("func").unwrap().instantiate([
+            TypeArg::new_list([module]),
+            TypeArg::new_list([context.clone()]),
+        ])?;
+        let result = Type::from(
+            ext.get_type("result")
+                .unwrap()
+                .instantiate([TypeArg::new_list([Type::from(func)])])?,
+        );
+        Ok(Signature::new([context, result.clone()], [result]))
+    }
+
+    for (bytes, name, old, new) in [
+        (
+            include_bytes!("gpu-0.1.1-handles.hugr").as_slice(),
+            "tket.gpu",
+            Version::new(0, 1, 1),
+            Version::new(0, 2, 0),
+        ),
+        (
+            include_bytes!("wasm-0.4.1-handles.hugr").as_slice(),
+            "tket.wasm",
+            Version::new(0, 4, 1),
+            Version::new(0, 5, 0),
+        ),
+    ] {
+        let hugr = Hugr::load(bytes, None)?;
+        assert_eq!(
+            hugr.signature(hugr.entrypoint()).unwrap().as_ref(),
+            &signature(get_extension(name, &old)?)?
+        );
+        assert_eq!(
+            extension_ops(&hugr).next().unwrap().extension_version(),
+            old
+        );
+        let expected = signature(get_extension(name, &new)?)?;
+        for migrated in migrate_from_hugr_and_bytes(hugr)? {
+            assert_eq!(
+                migrated.signature(migrated.entrypoint()).unwrap().as_ref(),
+                &expected
+            );
+            let dispose = extension_ops(&migrated).next().unwrap();
+            assert_eq!(dispose.unqualified_id(), "dispose_context");
+            assert_eq!(dispose.extension_version(), new);
+        }
+    }
+    Ok(())
+}
+
 /// Migrate legacy Boolean logic and a `ConstBool(true)` literal in a dataflow graph,
 /// and Boolean values passed through two control-flow graphs with nested dataflow.
 /// Both results must validate and have no remaining `tket.bool` dependency.

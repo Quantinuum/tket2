@@ -2,12 +2,13 @@
 # requires-python = ">=3.10,<3.14"
 # dependencies = ["hugr==0.16.0"]
 # ///
-"""Generate nine migration fixtures with hugr 0.16.0 and the bundled TKET JSON.
+"""Generate migration fixtures with hugr 0.16.0 and the bundled TKET JSON.
 
 The Boolean fixtures cover dataflow, control flow, a custom operation, and
 identity. The quantum fixtures cover operation replacements, symbolic rotation,
 and measurement. The GPU 0.1.1 and WASM 0.4.1 graphs look up and call
-``decode``, read its integer result, and dispose of the context.
+``decode``, read its integer result, and dispose of the context. Their handle
+fixtures exercise a legacy context input and nested handles on a passthrough wire.
 """
 
 from pathlib import Path
@@ -165,6 +166,20 @@ def generate_historical_compute(name: str, version: str) -> None:
     dfg.add_op(compute.get_op("dispose_context").instantiate(), read[0])
     dfg.set_outputs(read[1])
     write_fixture(f"{name}-{version}", dfg.hugr, compute)
+
+    # Dispose of a legacy context and pass a result containing a function
+    # handle straight through, so its type must migrate independently of any op.
+    inputs = tys.ListArg([tys.TypeTypeArg(module_type)])
+    outputs = tys.ListArg([tys.TypeTypeArg(context_type)])
+    passthrough_func = compute.get_type("func").instantiate([inputs, outputs])
+    nested = compute.get_type("result").instantiate(
+        [tys.ListArg([tys.TypeTypeArg(passthrough_func)])]
+    )
+    dfg = Dfg(context_type, nested)
+    context, passthrough = dfg.inputs()
+    dfg.add_op(compute.get_op("dispose_context").instantiate(), context)
+    dfg.set_outputs(passthrough)
+    write_fixture(f"{name}-{version}-handles", dfg.hugr, compute)
 
 
 def generate_historical_compute_fixtures() -> None:
