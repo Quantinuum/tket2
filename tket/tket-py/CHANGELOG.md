@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.15.18](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.17...tket-py-v0.15.18) (2026-12-04)
+
+### Features
+
+* Support HUGRs that use `tket.cell` for shared mutable storage ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+* Preserve cell reads and overwrites in `QSystemRebasePass` when lowering stored measurements to futures ([#2193](https://github.com/Quantinuum/tket2/pull/2193))
+
+### Bug Fixes
+
+* Preserve source metadata during modifier resolution ([#2174](https://github.com/Quantinuum/tket2/pull/2174))
+* Keep `tket.cell.Map` operations and indirect calls during constant folding in `Normalize`, even when their results are unused ([#2190](https://github.com/Quantinuum/tket2/pull/2190))
+
 ## [0.15.17](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.16...tket-py-v0.15.17) (2026-12-02)
 
 ### Bug Fixes
