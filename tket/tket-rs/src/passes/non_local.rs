@@ -341,19 +341,20 @@ mod test {
         assert!(pass.check_no_nonlocal_edges(&hugr).is_ok());
     }
 
-    #[test]
+    #[rstest]
     #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
-    fn localize_cfg() {
+    fn localize_cfg(#[values(false, true)] ext_edge: bool) {
         // Cfg consists of 4 dataflow blocks and an exit block
         //
         // The 4 dataflow blocks form a diamond, and the bottom block branches
         // either to the entry block or the exit block.
         //
-        // The left block contains non-local uses of a value from outside the CFG (ext edge)
-        // and a value from the entry block (dom edge) - the `ext` must be threaded through
-        // all blocks because of the loop, the `dom` stays within (the same iter of) the loop.
+        // The left block contains non-local uses of:
+        //   * a value from outside the CFG (ext edge), if `ext_edge` is true. Note this
+        //     must be threaded through all blocks because of the loop.
+        //   * a value from the entry block (dom edge) - this stays within (the same iter of) the loop.
         //
-        // All non-trivial(i.e. more than one choice of successor) branching is
+        // All non-trivial (i.e. more than one choice of successor) branching is
         // done on an option type to exercise both empty and occupied control
         // sums.
         //
@@ -369,6 +370,7 @@ mod test {
         let dom_edge_type = Type::new_unit_sum(3);
         let other_output_type = branch_type.clone();
         let mut outer = DFGBuilder::new(Signature::new(
+            // keep ext_edge source present even if not used for consistent wiring
             vec![branch_type.clone(), ext_edge_type.clone(), Type::UNIT],
             vec![Type::UNIT, other_output_type.clone()],
         ))
@@ -402,9 +404,10 @@ mod test {
                 )
                 .unwrap();
             let [unit, oo] = bb.input_wires_arr();
-            let tgt_ext = bb
-                .add_dataflow_op(Noop::new(ext_edge_type.clone()), [src_ext])
-                .unwrap();
+            let tgt_ext = ext_edge.then(|| {
+                bb.add_dataflow_op(Noop::new(ext_edge_type.clone()), [src_ext])
+                    .unwrap()
+            });
 
             let tgt_dom = bb
                 .add_dataflow_op(Noop::new(dom_edge_type.clone()), [src_dom])
@@ -455,31 +458,36 @@ mod test {
         };
         assert_eq!(
             es,
-            vec![
-                (tgt_ext.node(), IncomingPort::from(0)),
-                (tgt_dom.node(), IncomingPort::from(0))
-            ]
+            tgt_ext
+                .into_iter()
+                .map(|w| (w.node(), IncomingPort::from(0)))
+                .chain([(tgt_dom.node(), IncomingPort::from(0))])
+                .collect_vec()
         );
         remove_nonlocal_edges(&mut hugr).unwrap();
         hugr.validate().unwrap();
         assert!(pass.check_no_nonlocal_edges(&hugr).is_ok());
+
+        let maybe_ext_edge_type = || ext_edge.then_some(ext_edge_type.clone()).into_iter();
         let dfb = |bb: BasicBlockID| hugr.get_optype(bb.node()).as_dataflow_block().unwrap();
         // Entry node gets ext_edge_type added, only
         assert_eq!(
             dfb(entry).inputs[..],
-            [ext_edge_type.clone(), Type::UNIT, branch_type.clone()]
+            maybe_ext_edge_type()
+                .chain([Type::UNIT, branch_type.clone()])
+                .collect_vec()
         );
         // Left node gets both ext_edge_type and dom_edge_type
         assert_eq!(
             dfb(bb_left).inputs[..],
-            [
-                ext_edge_type.clone(),
-                dom_edge_type,
-                Type::UNIT,
-                other_output_type
-            ]
+            maybe_ext_edge_type()
+                .chain([dom_edge_type, Type::UNIT, other_output_type])
+                .collect_vec()
         );
         // Bottom node gets ext_edge_type added, only
-        assert_eq!(dfb(bb_bottom).inputs[..], [ext_edge_type, branch_type]);
+        assert_eq!(
+            dfb(bb_bottom).inputs[..],
+            maybe_ext_edge_type().chain([branch_type]).collect_vec()
+        );
     }
 }
