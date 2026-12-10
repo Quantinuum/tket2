@@ -99,7 +99,11 @@ impl<N: HugrNode> ExtraSourceReqs<N> {
         if self.get(node).next().is_none() {
             // No edges incoming into this subtree, but there could still be nonlocal edges internal to it
             for ch in hugr.children(node).collect::<Vec<_>>() {
-                self.thread_node(hugr, ch, &HashMap::new())
+                if hugr.get_optype(ch).is_dataflow_block() {
+                    self.thread_bb(hugr, ch)
+                } else {
+                    self.thread_node(hugr, ch, &HashMap::new())
+                }
             }
             return;
         }
