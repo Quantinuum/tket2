@@ -75,7 +75,8 @@ impl<H: HugrMut> ComposablePass<H> for LocalizeEdges {
                 .all(|parent| needs_sources_map.parent_needs(parent, *source))
         }));
 
-        needs_sources_map.thread_hugr(hugr);
+        // There must be a root because we found some edges beneath it.
+        needs_sources_map.thread_hugr(hugr, self.scope.root(hugr).unwrap());
 
         Ok(())
     }

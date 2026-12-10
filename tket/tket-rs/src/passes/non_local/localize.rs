@@ -85,8 +85,8 @@ impl<N: HugrNode> ExtraSourceReqs<N> {
     }
 
     /// Threads the extra connections required throughout the Hugr
-    pub(super) fn thread_hugr(&self, hugr: &mut impl HugrMut<Node = N>) {
-        self.thread_node(hugr, hugr.entrypoint(), &HashMap::new())
+    pub(super) fn thread_hugr(&self, hugr: &mut impl HugrMut<Node = N>, root: N) {
+        self.thread_node(hugr, root, &HashMap::new())
     }
 
     // keys of `locals` are the *original* sources of the non-local edges, in self.0.
