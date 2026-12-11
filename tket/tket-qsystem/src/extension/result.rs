@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use strum::{EnumIter, EnumString, IntoStaticStr};
 
 /// The "tket.result" extension id.
-pub const EXTENSION_ID: ExtensionId = ExtensionId::new_unchecked("tket.result");
+pub const EXTENSION_ID: ExtensionId = tket::extension::RESULT_EXTENSION_ID;
 /// The "tket.result" extension version.
 pub const EXTENSION_VERSION: Version = Version::new(0, 2, 0);
 
