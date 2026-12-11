@@ -91,14 +91,32 @@ fn local_registry() -> ExtensionRegistry {
         include_str!("../extensions/tket/rotation-0.2.0.json"),
         include_str!("../extensions/tket/wasm-0.5.0.json"),
     ]
-    .into_iter()
     .map(|json| {
         serde_json::from_str::<Extension>(json)
             .expect("Bundled extension declarations must be valid JSON")
-    })
-    .collect::<Vec<_>>();
+    });
+
+    // Legacy compute signatures refer to their own handles without version tags.
+    // Resolve them here so a legacy operation expects handles of its own version.
+    let compute_extensions = [
+        include_str!("../extensions/tket/gpu-0.1.1.json"),
+        include_str!("../extensions/tket/wasm-0.4.1.json"),
+    ]
+    .map(|json| {
+        let mut declaration: serde_json::Value =
+            serde_json::from_str(json).expect("Bundled extension declarations must be valid JSON");
+        normalize_legacy_compute_rows(&mut declaration);
+        serde_json::from_value::<Extension>(declaration)
+            .expect("Bundled extension declarations must be valid JSON")
+    });
+    let compute_registry = ExtensionRegistry::new_with_extension_resolution(
+        compute_extensions,
+        &(&*hugr::std_extensions::STD_REG).into(),
+    )
+    .expect("Legacy GPU and WASM handles must resolve to their own extension versions");
 
     let mut registry = tket::extension::REGISTRY.clone();
+    registry.extend(compute_registry);
 
     let legacy_registry =
         ExtensionRegistry::new_with_extension_resolution(legacy_extensions, &(&registry).into())
@@ -106,4 +124,27 @@ fn local_registry() -> ExtensionRegistry {
 
     registry.extend(legacy_registry);
     registry
+}
+
+/// Before HUGR's type-term unification, a list containing a row variable meant
+/// the row itself. Translate that encoding in the original compute snapshots;
+/// current HUGR would otherwise interpret it as a nested list.
+/// The bundled GPU and WASM snapshots are unchanged from the parent of
+/// see PR:  https://github.com/Quantinuum/tket2/pull/1580/.
+fn normalize_legacy_compute_rows(value: &mut serde_json::Value) {
+    use serde_json::Value;
+
+    if value["tya"] == "List"
+        && let Some(elements) = value["elems"].as_array()
+        && let [variable] = elements.as_slice()
+        && variable["tya"] == "Variable"
+        && variable["cached_decl"]["tp"] == "List"
+    {
+        *value = variable.clone();
+    }
+    match value {
+        Value::Object(object) => object.values_mut().for_each(normalize_legacy_compute_rows),
+        Value::Array(array) => array.iter_mut().for_each(normalize_legacy_compute_rows),
+        _ => {}
+    }
 }

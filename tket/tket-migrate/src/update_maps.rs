@@ -1,4 +1,4 @@
-use hugr::extension::OpDef;
+use hugr::extension::{OpDef, TypeDef};
 use hugr::types::{CustomType, TypeArg};
 use hugr::{
     builder::{DFGBuilder, Dataflow, DataflowHugr},
@@ -57,22 +57,25 @@ impl VersionedElement {
 
     /// Returns an error when the extension or type definition is missing or cannot be instantiated.
     pub(crate) fn get_type(&self) -> Result<CustomType, VersionedElementError> {
+        self.get_type_def()?.instantiate([]).map_err(|source| {
+            VersionedElementError::InstantiateType {
+                element: self.clone(),
+                source,
+            }
+        })
+    }
+
+    /// Looks up the type definition for this extension version.
+    pub(crate) fn get_type_def(&self) -> Result<&'static TypeDef, VersionedElementError> {
         let extension = get_extension(&self.extension_id, &self.version).map_err(|source| {
             VersionedElementError::ExtensionLookup {
                 element: self.clone(),
                 source,
             }
         })?;
-        let definition = extension
+        extension
             .get_type(self.id.as_str())
-            .ok_or_else(|| VersionedElementError::MissingType(self.clone()))?;
-        let ty = definition.instantiate([]).map_err(|source| {
-            VersionedElementError::InstantiateType {
-                element: self.clone(),
-                source,
-            }
-        })?;
-        Ok(ty)
+            .ok_or_else(|| VersionedElementError::MissingType(self.clone()))
     }
 }
 
@@ -135,7 +138,16 @@ impl SimpleTemplate {
 pub(crate) type OpMapping = VersionedMapping<OpReplacementTemplate>;
 
 /// Maps type names to their replacement types.
-pub(crate) type TypeMapping = VersionedMapping<Type>;
+pub(crate) type TypeMapping = VersionedMapping<TypeReplacementTemplate>;
+
+/// Builds a replacement type from already-migrated type arguments.
+type ParametrizedTypeTemplate = Arc<dyn Fn(&[TypeArg]) -> Option<Type> + Send + Sync>;
+
+/// A concrete replacement type or a callback preserving type parameters.
+pub(crate) enum TypeReplacementTemplate {
+    Simple(Type),
+    Parametrized(ParametrizedTypeTemplate),
+}
 
 /// Maps source type names to converters for constants of those types.
 pub(crate) type ConstMapping = VersionedMapping<ConstConverter>;
