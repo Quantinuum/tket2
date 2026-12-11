@@ -1,6 +1,6 @@
 [package]
 name = "tket-migrate"
-version = "0.1.0"
+version = "0.1.1"
 edition = { workspace = true }
 rust-version = { workspace = true }
 license = { workspace = true }
@@ -17,7 +17,7 @@ hugr.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror = { workspace = true }
-tket = { path = "../tket-rs", version = "0.23.2" }
+tket = { path = "../tket-rs", version = "0.23.3" }
 typetag.workspace = true
 
 [dev-dependencies]
