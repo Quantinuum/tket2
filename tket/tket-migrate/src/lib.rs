@@ -25,5 +25,6 @@ mod hugr_migration;
 mod update_maps;
 
 pub use error::{ExtensionLookupError, MigrationError, ReplacementError, VersionedElementError};
+pub use extension_loading::{LOCAL_REGISTRY, local_registry};
 pub use hugr_migration::{migrate_bytes_default, migrate_hugr_default};
 pub use update_maps::VersionedElement;
