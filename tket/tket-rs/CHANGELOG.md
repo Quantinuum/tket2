@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [0.23.3](https://github.com/Quantinuum/tket2/compare/tket-v0.23.2...tket-v0.23.3) - 2026-12-11
+
+### Bug Fixes
+
+- Preserve source metadata during modifier resolution ([#2174](https://github.com/Quantinuum/tket2/pull/2174))
+
 ## [0.23.2](https://github.com/Quantinuum/tket2/compare/tket-v0.23.1...tket-v0.23.2) - 2026-12-04
 
 ### Bug Fixes
