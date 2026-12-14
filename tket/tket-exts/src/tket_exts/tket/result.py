@@ -94,7 +94,7 @@ class ResultExtension(TketExtension):
         Args:
             label: Label for this result array.
             size: Length of the array.
-            width: Base-2 logarithm of the integer bit width.
+            width: Bit width of the integers.
         """
         return self.result_array_int_def.instantiate(
             [StringArg(label), BoundedNatArg(size), BoundedNatArg(width)],
@@ -116,7 +116,7 @@ class ResultExtension(TketExtension):
         Args:
             label: Label for this result array.
             size: Length of the array.
-            width: Base-2 logarithm of the integer bit width.
+            width: Bit width of the integers.
         """
         return self.result_array_uint_def.instantiate(
             [StringArg(label), BoundedNatArg(size), BoundedNatArg(width)],
@@ -175,7 +175,7 @@ class ResultExtension(TketExtension):
 
         Args:
             label: Label for this result.
-            width: Base-2 logarithm of the integer bit width.
+            width: Bit width of the integers.
         """
         return self.result_int_def.instantiate(
             [StringArg(label), BoundedNatArg(width)], FunctionType([int_t(width)], [])
@@ -195,7 +195,7 @@ class ResultExtension(TketExtension):
 
         Args:
             label: Label for this result.
-            width: Base-2 logarithm of the integer bit width.
+            width: Bit width of the integers.
         """
         return self.result_uint_def.instantiate(
             [StringArg(label), BoundedNatArg(width)], FunctionType([int_t(width)], [])
