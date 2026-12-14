@@ -3,7 +3,7 @@ use std::io;
 use crate::{
     default_maps::DEFAULT_MIGRATION,
     error::MigrationError,
-    extension_loading::LOCAL_REGISTRY,
+    extension_loading::MIGRATION_EXTENSION_REGISTRY,
     update_maps::{ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, VersionedMapping},
 };
 use hugr::{Hugr, HugrView};
@@ -46,7 +46,7 @@ impl Migration {
     /// All type replacements are registered before operation templates are built.
     fn apply(&self, mut hugr: Hugr) -> Result<Hugr, MigrationError> {
         // Retain the input definitions before replacements update the graph's registry.
-        let mut registry = LOCAL_REGISTRY.clone();
+        let mut registry = MIGRATION_EXTENSION_REGISTRY.clone();
         registry.extend(hugr.extensions());
         let mut replacer = ReplaceTypes::new_with_op_version_matching(true);
 
@@ -95,7 +95,7 @@ pub fn migrate_hugr_default(hugr: Hugr) -> Result<Hugr, MigrationError> {
 
 /// Loads a serialized HUGR using the bundled registry and applies [`migrate_hugr_default`].
 pub fn migrate_bytes_default(bytes: impl io::BufRead) -> Result<Hugr, MigrationError> {
-    let hugr = Hugr::load(bytes, Some(&LOCAL_REGISTRY))?;
+    let hugr = Hugr::load(bytes, Some(&MIGRATION_EXTENSION_REGISTRY))?;
     migrate_hugr_default(hugr)
 }
 
