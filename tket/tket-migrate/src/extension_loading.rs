@@ -73,6 +73,7 @@ fn local_registry() -> ExtensionRegistry {
         include_str!("../extensions/tket/bool-0.2.0.json"),
         include_str!("../extensions/tket/debug-0.2.0.json"),
         include_str!("../extensions/tket/futures-0.2.0.json"),
+        include_str!("../extensions/tket/futures-0.3.0.json"),
         include_str!("../extensions/tket/global_phase-0.1.0.json"),
         include_str!("../extensions/tket/globals-0.1.0.json"),
         include_str!("../extensions/tket/gpu-0.2.0.json"),

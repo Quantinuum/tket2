@@ -4,7 +4,10 @@ use crate::{
     default_maps::DEFAULT_MIGRATION,
     error::MigrationError,
     extension_loading::LOCAL_REGISTRY,
-    update_maps::{ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, VersionedMapping},
+    update_maps::{
+        ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, TypeReplacementTemplate,
+        VersionedMapping,
+    },
 };
 use hugr::{Hugr, HugrView};
 use tket::passes::{ComposablePass, ReplaceTypes};
@@ -48,11 +51,20 @@ impl Migration {
         // Retain the input definitions before replacements update the graph's registry.
         let mut registry = LOCAL_REGISTRY.clone();
         registry.extend(hugr.extensions());
-        let mut replacer = ReplaceTypes::new_with_op_version_matching(true);
+        let mut replacer = ReplaceTypes::new_with_version_matching(true);
 
         for (old_type, new_type) in self.type_mappings.iter().flat_map(VersionedMapping::iter) {
-            let old_type = old_type.get_type()?;
-            replacer.set_replace_type(old_type, new_type.clone());
+            match new_type {
+                TypeReplacementTemplate::Simple(new_type) => {
+                    replacer.set_replace_type(old_type.get_instatiated_type()?, new_type.clone());
+                }
+                TypeReplacementTemplate::Parametrized(replacement) => {
+                    let replacement = replacement.clone();
+                    replacer.set_replace_parametrized_type(old_type.get_type_def()?, move |args| {
+                        replacement(args)
+                    });
+                }
+            }
         }
 
         for (old_element, replacement_template) in
@@ -73,7 +85,7 @@ impl Migration {
         }
 
         for (source, converter) in self.const_mappings.iter().flat_map(VersionedMapping::iter) {
-            replacer.replace_consts(source.get_type()?, *converter);
+            replacer.replace_consts(source.get_instatiated_type()?, *converter);
         }
 
         replacer.run(&mut hugr)?;
@@ -86,6 +98,9 @@ impl Migration {
 
 /// Upgrades `tket.quantum@0.2.1` operations to `0.3.0` and migrates
 /// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
+/// Also upgrades `tket.futures@0.2.0` operations and `Future<T>` types to `0.3.0`.
+/// Legacy `Dup` and `Free` operations with linear payloads return an error,
+/// since the new definitions require copyable payloads.
 ///
 /// Returns the validated HUGR after resolving extension definitions against the bundled
 /// registry combined with the input HUGR's definitions.
@@ -294,6 +309,181 @@ mod tests {
             migrate_hugr_default(hugr)?,
             migrate_bytes_default(bytes.as_slice())?,
         ])
+    }
+
+    #[test]
+    fn migrate_futures_operations_and_types() -> Result<(), Box<dyn Error>> {
+        use crate::extension_loading::get_extension;
+        use hugr::extension::prelude::qb_t;
+        use hugr::std_extensions::arithmetic::int_types::INT_TYPES;
+        use hugr::types::Type;
+
+        let old = get_extension("tket.futures", &Version::new(0, 2, 0))?;
+        let new = get_extension("tket.futures", &Version::new(0, 3, 0))?;
+        let future = |extension: &Extension, payload: Type| {
+            extension
+                .get_type("Future")
+                .unwrap()
+                .instantiate(vec![payload.into()])
+                .map(Type::from)
+        };
+        let integer = INT_TYPES[6].clone();
+        let old_qubit = future(old, qb_t())?;
+        let new_qubit = future(new, qb_t())?;
+        let mut builder = DFGBuilder::new(Signature::new(
+            [
+                future(old, bool_t())?,
+                future(old, integer.clone())?,
+                future(old, old_qubit.clone())?,
+                future(old, bool_t())?,
+            ],
+            [bool_t(), integer.clone(), qb_t(), future(old, bool_t())?],
+        ))?;
+        let [boolean, int, nested, passthrough] = builder.input_wires_arr();
+        let mut outputs = Vec::new();
+
+        // Copyable payloads use Dup, with one copy freed and the other read.
+        for (payload, input) in [(bool_t(), boolean), (integer.clone(), int)] {
+            let args = vec![payload.into()];
+            let dup = builder
+                .add_dataflow_op(old.instantiate_extension_op("Dup", args.clone())?, [input])?;
+            builder.add_dataflow_op(
+                old.instantiate_extension_op("Free", args.clone())?,
+                [dup.out_wire(0)],
+            )?;
+            outputs.push(
+                builder
+                    .add_dataflow_op(
+                        old.instantiate_extension_op("Read", args)?,
+                        [dup.out_wire(1)],
+                    )?
+                    .out_wire(0),
+            );
+        }
+
+        // Read -> Read consumes the linear Future<Future<qubit>> payload.
+        let inner = builder
+            .add_dataflow_op(
+                old.instantiate_extension_op("Read", vec![old_qubit.into()])?,
+                [nested],
+            )?
+            .out_wire(0);
+        outputs.push(
+            builder
+                .add_dataflow_op(
+                    old.instantiate_extension_op("Read", vec![qb_t().into()])?,
+                    [inner],
+                )?
+                .out_wire(0),
+        );
+        // This wire requires only a type update, without an operation replacement.
+        outputs.push(passthrough);
+        let hugr = builder.finish_hugr_with_outputs(outputs)?;
+        hugr.validate()?;
+
+        let expected_signature = Signature::new(
+            [
+                future(new, bool_t())?,
+                future(new, integer.clone())?,
+                future(new, new_qubit.clone())?,
+                future(new, bool_t())?,
+            ],
+            [bool_t(), integer.clone(), qb_t(), future(new, bool_t())?],
+        );
+        for initial in migrate_from_hugr_and_bytes(hugr)? {
+            // Reuse the migrated graph to check already-current operations through both APIs.
+            let current = migrate_from_hugr_and_bytes(initial.clone())?;
+            for migrated in std::iter::once(initial).chain(current) {
+                // Check all interface types, including nested futures and the passthrough.
+                let signature = migrated.signature(migrated.entrypoint()).unwrap();
+                assert_eq!(signature.as_ref(), &expected_signature);
+                let operations = migrated
+                    .nodes()
+                    .filter_map(|node| migrated.get_optype(node).as_extension_op())
+                    .collect::<Vec<_>>();
+                assert_eq!(operations.len(), 8);
+                // ExtensionOp equality ignores versions, so check them explicitly.
+                for op in operations {
+                    assert_eq!(op.extension_version(), *new.version());
+                }
+
+                let [input, output] = migrated.get_io(migrated.entrypoint()).unwrap();
+                // Preserve each Dup -> Free/Read branch and its payload.
+                for (index, payload) in [bool_t(), integer.clone()].into_iter().enumerate() {
+                    let (read, _) = migrated.single_linked_output(output, index).unwrap();
+                    let (dup, port) = migrated.single_linked_output(read, 0).unwrap();
+                    let (free, _) = migrated.single_linked_input(dup, 0).unwrap();
+                    assert_eq!(port, 1.into());
+                    assert_eq!(
+                        migrated.single_linked_output(dup, 0),
+                        Some((input, index.into()))
+                    );
+                    let operations = [dup, free, read]
+                        .map(|node| migrated.get_optype(node).as_extension_op().unwrap().clone());
+                    let args = vec![payload.into()];
+                    assert_eq!(
+                        operations,
+                        [
+                            new.instantiate_extension_op("Dup", args.clone())?,
+                            new.instantiate_extension_op("Free", args.clone())?,
+                            new.instantiate_extension_op("Read", args)?,
+                        ]
+                    );
+                }
+                // Read the upgraded inner future before reading its qubit.
+                let (read_qubit, _) = migrated.single_linked_output(output, 2).unwrap();
+                let (read_future, _) = migrated.single_linked_output(read_qubit, 0).unwrap();
+                assert_eq!(
+                    migrated.single_linked_output(read_future, 0),
+                    Some((input, 2.into()))
+                );
+                let operations = [read_future, read_qubit]
+                    .map(|node| migrated.get_optype(node).as_extension_op().unwrap().clone());
+                assert_eq!(
+                    operations,
+                    [
+                        new.instantiate_extension_op("Read", vec![new_qubit.clone().into()])?,
+                        new.instantiate_extension_op("Read", vec![qb_t().into()])?,
+                    ]
+                );
+                assert_eq!(
+                    migrated.single_linked_output(output, 3),
+                    Some((input, 3.into()))
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_futures_rejects_linear_dup_and_free() -> Result<(), Box<dyn Error>> {
+        use crate::{error::MigrationError, extension_loading::get_extension};
+        use hugr::extension::prelude::qb_t;
+        use tket::passes::replace_types::ReplaceTypesError;
+
+        let old = get_extension("tket.futures", &Version::new(0, 2, 0))?;
+        for name in ["Dup", "Free"] {
+            let op = old.instantiate_extension_op(name, vec![qb_t().into()])?;
+            let mut builder = DFGBuilder::new(op.signature().into_owned())?;
+            let inputs = builder.input_wires();
+            let outputs = builder.add_dataflow_op(op, inputs)?.outputs();
+            let hugr = builder.finish_hugr_with_outputs(outputs)?;
+            hugr.validate()?;
+            let mut bytes = Vec::new();
+            Package::from_hugr(hugr.clone()).store(&mut bytes, EnvelopeConfig::text())?;
+            for result in [
+                migrate_hugr_default(hugr),
+                migrate_bytes_default(bytes.as_slice()),
+            ] {
+                assert!(matches!(
+                    result,
+                    Err(MigrationError::ReplaceTypes(
+                        ReplaceTypesError::SignatureError(_)
+                    ))
+                ));
+            }
+        }
+        Ok(())
     }
 
     #[test]
