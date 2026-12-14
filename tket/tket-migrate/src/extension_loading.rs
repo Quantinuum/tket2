@@ -11,14 +11,15 @@ use hugr::{
 use crate::error::ExtensionLookupError;
 
 /// Registry containing local extensions for migration.
-pub(crate) static LOCAL_REGISTRY: LazyLock<ExtensionRegistry> = LazyLock::new(local_registry);
+pub static MIGRATION_EXTENSION_REGISTRY: LazyLock<ExtensionRegistry> =
+    LazyLock::new(migration_extension_registry);
 
 /// Looks up a bundled extension by name and exact version.
 pub(crate) fn get_extension(
     name: &str,
     version: &Version,
 ) -> Result<&'static Extension, ExtensionLookupError> {
-    LOCAL_REGISTRY
+    MIGRATION_EXTENSION_REGISTRY
         .get_exact(name, version)
         .map(AsRef::as_ref)
         .ok_or_else(|| ExtensionLookupError::MissingExtension {
@@ -66,7 +67,7 @@ pub(crate) fn get_extension_op_by_name(
 ///
 /// Panics if a bundled extension is not valid JSON, or if the bundled
 /// extensions cannot be resolved.
-fn local_registry() -> ExtensionRegistry {
+pub fn migration_extension_registry() -> ExtensionRegistry {
     let legacy_extensions = [
         include_str!("../extensions/TKET1-0.2.0.json"),
         include_str!("../extensions/tket/argument-0.1.0.json"),
