@@ -175,7 +175,7 @@ class ResultExtension(TketExtension):
 
         Args:
             label: Label for this result.
-            width: Bit width of the integers.
+            width: Bit width of the integer.
         """
         return self.result_int_def.instantiate(
             [StringArg(label), BoundedNatArg(width)], FunctionType([int_t(width)], [])
@@ -195,7 +195,7 @@ class ResultExtension(TketExtension):
 
         Args:
             label: Label for this result.
-            width: Bit width of the integers.
+            width: Bit width of the integer.
         """
         return self.result_uint_def.instantiate(
             [StringArg(label), BoundedNatArg(width)], FunctionType([int_t(width)], [])
