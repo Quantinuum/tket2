@@ -6,7 +6,9 @@ import tket_exts
 from hugr.build import Dfg
 from hugr.cli import validate
 from hugr.ops import ExtOp
-from hugr.tys import Bool, ExtType, FunctionType, Qubit
+from hugr.std.float import FLOAT_T
+from hugr.std.int import int_t
+from hugr.tys import Bool, ExtType, FunctionType, Qubit, Type
 from tket_exts.tket._util import TketExtension
 
 
@@ -40,22 +42,24 @@ def ext_debug() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
     return (
         ext,
         [],
-        [ext.state_result("test", 1)],
+        [ext.state_result("test", 2)],
     )
 
 
 def ext_gpu() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
     ext = tket_exts.gpu
+    inputs: list[Type] = [int_t(5)]
+    outputs: list[Type] = [FLOAT_T, int_t(6)]
     return (
         ext,
         [ext.context, ext.func([], []), ext.module, ext.result([])],
         [
-            ext.call([], []),
+            ext.call(inputs, outputs),
             ext.dispose_context,
             ext.get_context,
-            ext.lookup_by_id(42, [], []),
-            ext.lookup_by_name("test", [], []),
-            ext.read_result([]),
+            ext.lookup_by_id(42, inputs, outputs),
+            ext.lookup_by_name("test", inputs, outputs),
+            ext.read_result(outputs),
         ],
     )
 
@@ -95,8 +99,8 @@ def ext_globals() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
         ext,
         [],
         [
-            ext.with_op("test-name", Bool.type_arg(), [], [Bool, Bool], []),
-            ext.map("test-name", Bool.type_arg(), [Bool, Bool], [Bool, Bool], []),
+            ext.with_op("test-name", Bool.type_arg(), [Qubit], [Qubit, FLOAT_T]),
+            ext.map("test-name", Bool.type_arg(), [Qubit], [Qubit, FLOAT_T]),
         ],
     )
 
@@ -113,7 +117,7 @@ def ext_qsystem_helios() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
             ext.phasedX,
             ext.qFree,
             ext.reset,
-            ext.runtime_barrier(1),
+            ext.runtime_barrier(2),
             ext.Rz,
             ext.try_QAlloc,
             ext.ZZPhase,
@@ -135,7 +139,7 @@ def ext_qsystem_sol() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
             ext.phasedXX,
             ext.qFree,
             ext.reset,
-            ext.runtime_barrier(1),
+            ext.runtime_barrier(2),
             ext.Rz,
             ext.try_QAlloc,
             ext.future_to_measurement,
@@ -214,14 +218,14 @@ def ext_result() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
         ext,
         [],
         [
-            ext.result_array_bool("test", 1),
-            ext.result_array_f64("test", 1),
-            ext.result_array_int("test", 1, 1),
-            ext.result_array_uint("test", 1, 1),
+            ext.result_array_bool("test", 2),
+            ext.result_array_f64("test", 2),
+            ext.result_array_int("test", 2, 5),
+            ext.result_array_uint("test", 2, 6),
             ext.result_bool("test"),
             ext.result_f64("test"),
-            ext.result_int("test", 1),
-            ext.result_uint("test", 1),
+            ext.result_int("test", 5),
+            ext.result_uint("test", 6),
         ],
     )
 
@@ -246,16 +250,18 @@ def ext_tket1() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
 
 def ext_wasm() -> tuple[TketExtension, list[ExtType], list[ExtOp]]:
     ext = tket_exts.wasm
+    inputs: list[Type] = [int_t(5)]
+    outputs: list[Type] = [FLOAT_T, int_t(6)]
     return (
         ext,
         [ext.context, ext.func([], []), ext.module, ext.result([])],
         [
-            ext.call([], []),
+            ext.call(inputs, outputs),
             ext.dispose_context,
             ext.get_context,
-            ext.lookup_by_id(42, [], []),
-            ext.lookup_by_name("test", [], []),
-            ext.read_result([]),
+            ext.lookup_by_id(42, inputs, outputs),
+            ext.lookup_by_name("test", inputs, outputs),
+            ext.read_result(outputs),
         ],
     )
 
@@ -314,8 +320,13 @@ def test_exported_extension(
     assert len(instantiated_ops) == len(ops), (
         "Please add missing op tests for " + e.name
     )
+    registry = tket_exts.tket_registry()
     for op in instantiated_ops:
         assert op.op_def().name in e.operations
+        if op.args:
+            graph = Dfg(*op.outer_signature().input)
+            graph.set_outputs(*graph.add_op(op, *graph.inputs()))
+            validate(graph.hugr.to_package(registry).to_bytes())
 
 
 def check_warnings() -> None:

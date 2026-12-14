@@ -5,7 +5,8 @@ import warnings
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import BoundedNatArg
+from hugr.std.collections.array import Array
+from hugr.tys import BoundedNatArg, FunctionType, Qubit
 
 from .._util import TketExtension, load_extension
 from .helios import QSystemHeliosExtension
@@ -121,7 +122,9 @@ class QSystemExtension(TketExtension):
         Args:
             size: Length of the qubit array.
         """
-        return self.runtime_barrier_def.instantiate([BoundedNatArg(size)])
+        return self.runtime_barrier_def.instantiate(
+            [BoundedNatArg(size)], FunctionType.endo([Array(Qubit, size)])
+        )
 
     @functools.cached_property
     def Rz(self) -> ExtOp:

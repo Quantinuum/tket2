@@ -4,7 +4,7 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import ExtType, Type, TypeTypeArg
+from hugr.tys import ExtType, FunctionType, Type, TypeTypeArg
 
 from ._util import TketExtension, load_extension
 
@@ -60,7 +60,10 @@ class FuturesExtension(TketExtension):
         Args:
             ty: The element type of the Future being duplicated.
         """
-        return self.dup_def.instantiate([TypeTypeArg(ty)])
+        future = self.future_t(ty)
+        return self.dup_def.instantiate(
+            [TypeTypeArg(ty)], FunctionType([future], [future, future])
+        )
 
     @functools.cached_property
     def free_def(self) -> OpDef:
@@ -77,7 +80,9 @@ class FuturesExtension(TketExtension):
         Args:
             ty: The element type of the Future being consumed.
         """
-        return self.free_def.instantiate([TypeTypeArg(ty)])
+        return self.free_def.instantiate(
+            [TypeTypeArg(ty)], FunctionType([self.future_t(ty)], [])
+        )
 
     @functools.cached_property
     def read_def(self) -> OpDef:
@@ -94,4 +99,6 @@ class FuturesExtension(TketExtension):
         Args:
             ty: The element type of the Future being read.
         """
-        return self.read_def.instantiate([TypeTypeArg(ty)])
+        return self.read_def.instantiate(
+            [TypeTypeArg(ty)], FunctionType([self.future_t(ty)], [ty])
+        )

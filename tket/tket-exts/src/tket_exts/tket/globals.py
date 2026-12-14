@@ -2,7 +2,7 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import ListArg, StringArg, Type, TypeArg, TypeTypeArg
+from hugr.tys import FunctionType, ListArg, StringArg, Type, TypeTypeArg
 
 from ._util import TketExtension, load_extension
 
@@ -39,43 +39,38 @@ class GlobalsExtension(TketExtension):
     def with_op(
         self,
         name: str,
-        ty_arg: TypeArg,
+        ty_arg: TypeTypeArg,
         inputs: list[Type],
         outputs: list[Type],
-        impl_outputs: list[Type],
     ) -> ExtOp:
-        return (
-            self()
-            .get_op("with")
-            .instantiate(
-                [
-                    StringArg(name),
-                    ty_arg,
-                    ListArg([TypeTypeArg(t) for t in inputs]),
-                    ListArg([TypeTypeArg(t) for t in outputs]),
-                    ListArg([TypeTypeArg(t) for t in impl_outputs]),
-                ]
-            )
+        """Set the global while running a function with the given input/output rows."""
+        ty = ty_arg.ty
+        return self.with_def.instantiate(
+            [
+                StringArg(name),
+                ty_arg,
+                ListArg([TypeTypeArg(t) for t in inputs]),
+                ListArg([TypeTypeArg(t) for t in outputs]),
+            ],
+            FunctionType([ty, FunctionType(inputs, outputs), *inputs], [ty, *outputs]),
         )
 
     def map(
         self,
         name: str,
-        ty_arg: TypeArg,
+        ty_arg: TypeTypeArg,
         inputs: list[Type],
         outputs: list[Type],
-        impl_outputs: list[Type],
     ) -> ExtOp:
-        return (
-            self()
-            .get_op("map")
-            .instantiate(
-                [
-                    StringArg(name),
-                    ty_arg,
-                    ListArg([TypeTypeArg(t) for t in inputs]),
-                    ListArg([TypeTypeArg(t) for t in outputs]),
-                    ListArg([TypeTypeArg(t) for t in impl_outputs]),
-                ]
-            )
+        """Map a function whose first input and output are the global's value."""
+        ty = ty_arg.ty
+        func = FunctionType([ty, *inputs], [ty, *outputs])
+        return self.map_def.instantiate(
+            [
+                StringArg(name),
+                ty_arg,
+                ListArg([TypeTypeArg(t) for t in inputs]),
+                ListArg([TypeTypeArg(t) for t in outputs]),
+            ],
+            FunctionType([func, *inputs], outputs),
         )

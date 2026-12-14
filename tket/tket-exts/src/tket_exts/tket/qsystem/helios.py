@@ -4,7 +4,8 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import BoundedNatArg
+from hugr.std.collections.array import Array
+from hugr.tys import BoundedNatArg, FunctionType, Qubit
 
 from .._util import TketExtension, load_extension
 
@@ -73,7 +74,9 @@ class QSystemHeliosExtension(TketExtension):
 
     def runtime_barrier(self, size: int) -> ExtOp:
         """Runtime barrier between operations on argument qubits."""
-        return self.runtime_barrier_def.instantiate([BoundedNatArg(size)])
+        return self.runtime_barrier_def.instantiate(
+            [BoundedNatArg(size)], FunctionType.endo([Array(Qubit, size)])
+        )
 
     @functools.cached_property
     def Rz(self) -> ExtOp:
