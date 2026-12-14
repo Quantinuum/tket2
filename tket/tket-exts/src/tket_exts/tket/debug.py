@@ -4,7 +4,8 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import BoundedNatArg, StringArg
+from hugr.std.collections.array import Array
+from hugr.tys import BoundedNatArg, FunctionType, Qubit, StringArg
 
 from ._util import TketExtension, load_extension
 
@@ -44,4 +45,7 @@ class DebugExtension(TketExtension):
             name: The name of the state result to report.
             size: The size of the qubit array.
         """
-        return self.state_result_def.instantiate([StringArg(name), BoundedNatArg(size)])
+        return self.state_result_def.instantiate(
+            [StringArg(name), BoundedNatArg(size)],
+            FunctionType.endo([Array(Qubit, size)]),
+        )
