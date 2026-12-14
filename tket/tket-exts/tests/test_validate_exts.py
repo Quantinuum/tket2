@@ -326,6 +326,7 @@ def test_exported_extension(
         if op.args:
             graph = Dfg(*op.outer_signature().input)
             graph.set_outputs(*graph.add_op(op, *graph.inputs()))
+            # Rejects conflicting concrete and computed signatures
             validate(graph.hugr.to_package(registry).to_bytes())
 
 
