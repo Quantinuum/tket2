@@ -20,6 +20,8 @@ use crate::passes::dataflow::{
 };
 use crate::passes::dead_code::{DeadCodeElimError, DeadCodeElimPass, PreserveNode};
 
+pub(crate) mod int_ops;
+
 #[derive(Debug, Clone, Default)]
 /// A configuration for the Constant Folding pass.
 pub struct ConstantFoldPass {
