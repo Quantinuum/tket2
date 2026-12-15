@@ -60,10 +60,10 @@ large_enum_variant = "allow"
 [patch.crates-io]
 
 # Uncomment to use unreleased versions of hugr
-hugr = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "680ec610472f7abc140a508ebfbff1f89131f5e0" }
-hugr-core = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "680ec610472f7abc140a508ebfbff1f89131f5e0" }
-hugr-cli = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "680ec610472f7abc140a508ebfbff1f89131f5e0" }
-hugr-llvm = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "680ec610472f7abc140a508ebfbff1f89131f5e0" }
+hugr = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "6ac8b1fa7324b812c7ad2d40984f863d127c2d05" }
+hugr-core = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "6ac8b1fa7324b812c7ad2d40984f863d127c2d05" }
+hugr-cli = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "6ac8b1fa7324b812c7ad2d40984f863d127c2d05" }
+hugr-llvm = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "6ac8b1fa7324b812c7ad2d40984f863d127c2d05" }
 # portgraph = { git = "https://github.com/quantinuum/portgraph", rev = "68b96ac737e0c285d8c543b2d74a7aa80a18202c" }
 
 [workspace.dependencies]

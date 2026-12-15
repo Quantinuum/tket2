@@ -20,6 +20,7 @@ use crate::passes::dataflow::{
 };
 use crate::passes::dead_code::{DeadCodeElimError, DeadCodeElimPass, PreserveNode};
 
+pub(crate) mod conversions;
 pub(crate) mod float_ops;
 pub(crate) mod int_ops;
 
