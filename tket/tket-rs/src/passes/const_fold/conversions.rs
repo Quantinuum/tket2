@@ -218,18 +218,18 @@ impl ConstFold for IFromUsize {
 
 #[cfg(test)]
 mod test {
-    
-use rstest::rstest;
+
+    use hugr::IncomingPort;
     use hugr::extension::prelude::ConstUsize;
+    use hugr::extension::simple_op::{MakeOpDef, MakeRegisteredOp};
+    use hugr::ops::{OpTrait, OpType, Value, constant::CustomSerialized};
     use hugr::std_extensions::arithmetic::conversions::{ConvertOpDef, ConvertOpType};
     use hugr::std_extensions::arithmetic::int_types::ConstInt;
-    use hugr::IncomingPort;
-    use hugr::ops::{OpType, Value, OpTrait, constant::CustomSerialized};
-        use hugr::extension::simple_op::{MakeOpDef, MakeRegisteredOp};
+    use rstest::rstest;
 
-use strum::IntoEnumIterator;
+    use strum::IntoEnumIterator;
 
-     #[rstest]
+    #[rstest]
     #[case::itobool_false(ConvertOpDef::itobool.without_log_width(), &[ConstInt::new_u(0, 0).unwrap().into()], &[Value::false_val()])]
     #[case::itobool_true(ConvertOpDef::itobool.without_log_width(), &[ConstInt::new_u(0, 1).unwrap().into()], &[Value::true_val()])]
     #[case::ifrombool_false(ConvertOpDef::ifrombool.without_log_width(), &[Value::false_val()], &[ConstInt::new_u(0, 0).unwrap().into()])]
@@ -260,7 +260,7 @@ use strum::IntoEnumIterator;
         }
     }
 
-/// Check that opaque constants don't cause panics when they fail to be folded.
+    /// Check that opaque constants don't cause panics when they fail to be folded.
     #[rstest]
     fn convert_opaque_fold() {
         for opdef in ConvertOpDef::iter() {
