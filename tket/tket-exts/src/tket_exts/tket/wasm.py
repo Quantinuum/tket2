@@ -4,7 +4,15 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import BoundedNatArg, ExtType, ListArg, StringArg, Type, TypeTypeArg
+from hugr.tys import (
+    BoundedNatArg,
+    ExtType,
+    FunctionType,
+    ListArg,
+    StringArg,
+    Type,
+    TypeTypeArg,
+)
 
 from ._util import TketExtension, load_extension
 
@@ -101,7 +109,11 @@ class WasmExtension(TketExtension):
             [
                 ListArg([TypeTypeArg(t) for t in inputs]),
                 ListArg([TypeTypeArg(t) for t in outputs]),
-            ]
+            ],
+            FunctionType(
+                [self.context, self.func(inputs, outputs), *inputs],
+                [self.result(outputs)],
+            ),
         )
 
     @functools.cached_property
@@ -136,7 +148,8 @@ class WasmExtension(TketExtension):
                 BoundedNatArg(id),
                 ListArg([TypeTypeArg(t) for t in inputs]),
                 ListArg([TypeTypeArg(t) for t in outputs]),
-            ]
+            ],
+            FunctionType([self.module], [self.func(inputs, outputs)]),
         )
 
     @functools.cached_property
@@ -163,7 +176,8 @@ class WasmExtension(TketExtension):
                 StringArg(name),
                 ListArg([TypeTypeArg(t) for t in inputs]),
                 ListArg([TypeTypeArg(t) for t in outputs]),
-            ]
+            ],
+            FunctionType([self.module], [self.func(inputs, outputs)]),
         )
 
     @functools.cached_property
@@ -182,5 +196,6 @@ class WasmExtension(TketExtension):
             outputs: The output types of the call
         """
         return self.read_result_def.instantiate(
-            [ListArg([TypeTypeArg(t) for t in outputs])]
+            [ListArg([TypeTypeArg(t) for t in outputs])],
+            FunctionType([self.result(outputs)], [self.context, *outputs]),
         )

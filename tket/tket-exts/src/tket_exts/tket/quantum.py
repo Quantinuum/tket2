@@ -4,9 +4,10 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import StringArg
+from hugr.tys import FunctionType, StringArg
 
 from ._util import TketExtension, load_extension
+from .rotation import RotationExtension
 
 
 class QuantumExtension(TketExtension):
@@ -186,4 +187,6 @@ class QuantumExtension(TketExtension):
         Args:
             expr: A sympy expression as a string.
         """
-        return self.symbolic_angle_def.instantiate([StringArg(expr)])
+        return self.symbolic_angle_def.instantiate(
+            [StringArg(expr)], FunctionType([], [RotationExtension().rotation])
+        )

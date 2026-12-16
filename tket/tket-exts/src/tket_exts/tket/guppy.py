@@ -4,7 +4,7 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import Type, TypeTypeArg
+from hugr.tys import FunctionType, Type, TypeTypeArg
 
 from ._util import TketExtension, load_extension
 
@@ -42,4 +42,4 @@ class GuppyExtension(TketExtension):
         Args:
             ty: The guppy affine type of the value to drop.
         """
-        return self.drop_def.instantiate([TypeTypeArg(ty)])
+        return self.drop_def.instantiate([TypeTypeArg(ty)], FunctionType([ty], []))

@@ -333,8 +333,8 @@ jobs:
       - name: Run tests with coverage instrumentation
         run: |
           cargo llvm-cov clean --workspace
-          cargo llvm-cov --no-report -p tket -p tket-qsystem -p tket1-passes -p badger-optimiser -p compile-rewriter --no-default-features --doctests
-          cargo llvm-cov --no-report -p tket -p tket-qsystem -p tket1-passes -p badger-optimiser -p compile-rewriter --all-features --doctests
+          cargo llvm-cov --no-report -p tket -p tket-qsystem -p tket1-passes -p badger-optimiser -p compile-rewriter -p tket-migrate --no-default-features --doctests
+          cargo llvm-cov --no-report -p tket -p tket-qsystem -p tket1-passes -p badger-optimiser -p compile-rewriter -p tket-migrate --all-features --doctests
       - name: Generate coverage report
         run: cargo llvm-cov report --codecov --output-path coverage.json
       - name: Upload coverage to codecov.io
@@ -448,11 +448,14 @@ jobs:
           uv python install ${{ env.PYTHON_LOWEST }}
           PYTHON=$(uv python find ${{ env.PYTHON_LOWEST }})
           echo "PYO3_PYTHON=$PYTHON" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$($PYTHON -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')" >> "$GITHUB_ENV"
+          PYTHON_LIBDIR=$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')
+          echo "LD_LIBRARY_PATH=$PYTHON_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
       - name: Run Rust unit tests
         run: cargo test -p selene-hugr-qis-compiler --features py
       - name: Run qis-compiler tests
-        run: uv run --python ${{ env.PYTHON_LOWEST }} --exact --package selene_hugr_qis_compiler pytest --cov=./ --cov-report=xml tket/qis-compiler
+        run: |
+          uv sync --python ${{ env.PYTHON_LOWEST }} --all-packages --group selene-tests
+          uv run --no-sync pytest --cov=./ --cov-report=xml tket/qis-compiler test_files/run_modifier_examples/test_selene.py
       - name: Upload python coverage to codecov.io
         if: github.event_name != 'merge_group'
         uses: codecov/codecov-action@v7
@@ -467,8 +470,8 @@ jobs:
 
   # Ensure that serialized extensions match rust implementation
   tket-extensions:
-    needs: [changes, tests-rs-stable-all-features]
-    if: ${{ needs.changes.outputs.tket == 'true' && github.event_name != 'merge_group' }}
+    needs: [changes]
+    if: ${{ (needs.changes.outputs.tket == 'true' || needs.changes.outputs.extensions == 'true') && github.event_name != 'merge_group' }}
     name: Check standard extensions
     runs-on: ubuntu-latest
     steps:
@@ -482,8 +485,9 @@ jobs:
         run: just tket/gen-extensions
       - name: Check if the declarations are up to date
         run: |
-          git diff --exit-code --name-only tket/tket-exts/src/tket_exts/data
-          if [ $? -ne 0 ]; then
+          changed=$(git status --short -- tket/tket-exts/src/tket_exts/data tket/tket-migrate/extensions)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
             echo "The serialized standard extensions are not up to date"
             echo "Please run 'just tket/gen-extensions' and commit the changes.
             Bump the version of tket-exts according to semver.

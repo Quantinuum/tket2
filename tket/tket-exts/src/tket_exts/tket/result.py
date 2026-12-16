@@ -4,7 +4,10 @@ import functools
 
 from hugr.ext import Extension, OpDef, TypeDef
 from hugr.ops import ExtOp
-from hugr.tys import BoundedNatArg, StringArg
+from hugr.std.collections.array import Array
+from hugr.std.float import FLOAT_T
+from hugr.std.int import int_t
+from hugr.tys import Bool, BoundedNatArg, FunctionType, StringArg
 
 from ._util import TketExtension, load_extension
 
@@ -51,7 +54,8 @@ class ResultExtension(TketExtension):
             size: Length of the array.
         """
         return self.result_array_bool_def.instantiate(
-            [StringArg(label), BoundedNatArg(size)]
+            [StringArg(label), BoundedNatArg(size)],
+            FunctionType([Array(Bool, size)], []),
         )
 
     @functools.cached_property
@@ -71,7 +75,8 @@ class ResultExtension(TketExtension):
             size: Length of the array.
         """
         return self.result_array_f64_def.instantiate(
-            [StringArg(label), BoundedNatArg(size)]
+            [StringArg(label), BoundedNatArg(size)],
+            FunctionType([Array(FLOAT_T, size)], []),
         )
 
     @functools.cached_property
@@ -92,7 +97,8 @@ class ResultExtension(TketExtension):
             width: Bit width of the integers.
         """
         return self.result_array_int_def.instantiate(
-            [StringArg(label), BoundedNatArg(size), BoundedNatArg(width)]
+            [StringArg(label), BoundedNatArg(size), BoundedNatArg(width)],
+            FunctionType([Array(int_t(width), size)], []),
         )
 
     @functools.cached_property
@@ -113,7 +119,8 @@ class ResultExtension(TketExtension):
             width: Bit width of the integers.
         """
         return self.result_array_uint_def.instantiate(
-            [StringArg(label), BoundedNatArg(size), BoundedNatArg(width)]
+            [StringArg(label), BoundedNatArg(size), BoundedNatArg(width)],
+            FunctionType([Array(int_t(width), size)], []),
         )
 
     @functools.cached_property
@@ -131,7 +138,9 @@ class ResultExtension(TketExtension):
         Args:
             label: Label for this result.
         """
-        return self.result_bool_def.instantiate([StringArg(label)])
+        return self.result_bool_def.instantiate(
+            [StringArg(label)], FunctionType([Bool], [])
+        )
 
     @functools.cached_property
     def result_f64_def(self) -> OpDef:
@@ -148,7 +157,9 @@ class ResultExtension(TketExtension):
         Args:
             label: Label for this result.
         """
-        return self.result_f64_def.instantiate([StringArg(label)])
+        return self.result_f64_def.instantiate(
+            [StringArg(label)], FunctionType([FLOAT_T], [])
+        )
 
     @functools.cached_property
     def result_int_def(self) -> OpDef:
@@ -166,7 +177,9 @@ class ResultExtension(TketExtension):
             label: Label for this result.
             width: Bit width of the integer.
         """
-        return self.result_int_def.instantiate([StringArg(label), BoundedNatArg(width)])
+        return self.result_int_def.instantiate(
+            [StringArg(label), BoundedNatArg(width)], FunctionType([int_t(width)], [])
+        )
 
     @functools.cached_property
     def result_uint_def(self) -> OpDef:
@@ -185,5 +198,5 @@ class ResultExtension(TketExtension):
             width: Bit width of the integer.
         """
         return self.result_uint_def.instantiate(
-            [StringArg(label), BoundedNatArg(width)]
+            [StringArg(label), BoundedNatArg(width)], FunctionType([int_t(width)], [])
         )

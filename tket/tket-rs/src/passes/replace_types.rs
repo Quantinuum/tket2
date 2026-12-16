@@ -2,27 +2,30 @@
 //! Replace types with other types across the Hugr. See [`ReplaceTypes`] and [Linearizer].
 //!
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use handlers::list_const;
 use hugr_core::hugr::linking::{HugrLinking, NameLinkingPolicy, OnMultiDefn};
 use hugr_core::std_extensions::collections::array::array_type_def;
 use hugr_core::std_extensions::collections::list::list_type_def;
+use indexmap::IndexSet;
 use itertools::Either;
 use thiserror::Error;
 
 use hugr_core::builder::{
-    BuildError, BuildHandle, Container, Dataflow, DataflowHugr, FunctionBuilder, HugrBuilder,
+    BuildError, BuildHandle, Container, Dataflow, DataflowHugr, FunctionBuilder,
 };
-use hugr_core::extension::{ExtensionId, OpDef, SignatureError, TypeDef};
+use hugr_core::extension::{ExtensionId, OpDef, SignatureError, TypeDef, Version};
 use hugr_core::hugr::hugrmut::HugrMut;
+use hugr_core::hugr::internal::HugrMutInternals;
 use hugr_core::ops::constant::{OpaqueValue, Sum};
 use hugr_core::ops::handle::{DataflowOpID, FuncID, NodeHandle};
 use hugr_core::ops::{
     AliasDefn, CFG, Call, CallIndirect, Case, Conditional, Const, DFG, DataflowBlock, ExitBlock,
     ExtensionOp, Input, LoadConstant, LoadFunction, OpTrait, OpType, Output, Tag, TailLoop, Value,
 };
+use hugr_core::types::type_param::TypeParam;
 use hugr_core::types::{
     ConstTypeError, CustomType, Signature, Transformable, Type, TypeArg, TypeRow, TypeTransformer,
 };
@@ -31,11 +34,21 @@ use hugr_core::{Direction, Hugr, HugrView, Node, PortIndex, Visibility, Wire};
 use crate::passes::composable::WithScope;
 use crate::passes::{ComposablePass, PassScope};
 
+#[cfg(test)]
+mod cell_tests;
 mod linearize;
 pub use linearize::{CallbackHandler, DelegatingLinearizer, LinearizeError, Linearizer};
 
 pub mod metadata;
 pub use metadata::MetadataPropagationPolicy;
+
+/// Reserve an unused function symbol.
+pub(crate) fn reserve_function_name(base: &str, occupied: &mut HashSet<String>) -> String {
+    std::iter::once(base.to_owned())
+        .chain((1_u64..).map(|i| format!("{base}${i}")))
+        .find(|name| occupied.insert(name.clone()))
+        .unwrap()
+}
 
 /// A recipe for creating a dataflow Node - as a new child of a [`DataflowParent`]
 /// or in order to replace an existing node.
@@ -73,11 +86,27 @@ impl NodeTemplate {
         NodeTemplate::LinkedHugr(Box::new(h.into()), NameLinkingPolicy::default())
     }
 
+    fn linking_policy(&self) -> Option<NameLinkingPolicy> {
+        match self {
+            Self::LinkedHugr(_, policy) => Some(policy.clone()),
+            _ => None,
+        }
+    }
+
+    /// Wrap a generated region, linking module-level helpers only when its recipes need them.
+    fn from_region(graph: Hugr, policy: Option<NameLinkingPolicy>) -> Self {
+        match policy {
+            Some(policy) => Self::LinkedHugr(Box::new(graph), policy),
+            None => Self::CompoundOp(Box::new(graph)),
+        }
+    }
+
     /// Creates a [`NodeTemplate::LinkedHugr`] creating a call node to the given
-    /// function definition or declaration.
+    /// function definition or declaration, including its reachable dependencies.
     ///
     /// Returns a [`BuildError::UnexpectedType`] if the given Hugr does not have
     /// a function definition or declaration as entrypoint.
+    /// Linker errors are returned if dependencies cannot be imported.
     pub fn call_to_function(
         func_def: Hugr,
         type_args: &[TypeArg],
@@ -98,9 +127,10 @@ impl NodeTemplate {
 
         // Build a new hugr and insert the function definition into it
         let mut b = FunctionBuilder::new_vis("", func_signature, Visibility::Private).unwrap();
+        let module_root = b.hugr().module_root();
         let func_id = FuncID::<true>::from(
-            b.module_root_builder()
-                .add_hugr(func_def)
+            b.hugr_mut()
+                .insert_link_hugr(module_root, func_def, &NameLinkingPolicy::default())?
                 .inserted_entrypoint,
         );
 
@@ -271,8 +301,8 @@ impl NodeTemplate {
 
 /// Options for how a replacement (op or type) is processed.
 ///
-/// May be specified by [ReplaceTypes::set_replace_op] or [ReplaceTypes::set_replace_type].
-/// Otherwise (the default), replacements are inserted as given (without further processing).
+/// With [`ReplaceTypes::set_replace_type_with_options`], the default inserts the
+/// target unchanged. [`ReplaceTypes::set_replace_type`] processes it recursively.
 #[derive(Clone, Default, PartialEq, Eq)] // More derives might inhibit future extension
 pub struct ReplacementOptions {
     process_recursive: bool,
@@ -331,7 +361,9 @@ pub struct ReplaceTypes {
     param_types:
         HashMap<ParametricType, (Arc<dyn Fn(&[TypeArg]) -> Option<Type>>, ReplacementOptions)>,
     linearize: DelegatingLinearizer,
+    match_op_versions: bool,
     op_map: HashMap<OpHashWrapper, (NodeTemplate, ReplacementOptions)>,
+    generated_ops: IndexSet<OpHashWrapper>,
     param_ops: HashMap<
         ParametricOp,
         (
@@ -339,6 +371,7 @@ pub struct ReplaceTypes {
                 dyn Fn(
                     &[TypeArg],
                     &ReplaceTypes,
+                    &[TypeParam],
                 ) -> Result<Option<NodeTemplate>, ReplaceTypesError>,
             >,
             ReplacementOptions,
@@ -356,14 +389,31 @@ pub struct ReplaceTypes {
     meta_policy: MetadataPropagationPolicy,
 }
 
+/// Parameters in scope at a dataflow operation, including inside nested containers.
+fn enclosing_params(hugr: &impl HugrView<Node = Node>, node: Node) -> &[TypeParam] {
+    std::iter::successors(hugr.get_parent(node), |n| hugr.get_parent(*n))
+        .find_map(|n| hugr.get_optype(n).as_func_defn())
+        .map_or(&[], |f| f.signature().params())
+}
+
+/// Standalone DFG and conditional builders put their entrypoint inside a function.
+/// Give that function the same type parameters as the eventual insertion site.
+fn bind_template_params(builder: &mut impl Container, params: &[TypeParam]) {
+    if params.is_empty() {
+        return;
+    }
+    let h = builder.hugr_mut();
+    let parent = h.get_parent(h.entrypoint()).unwrap();
+    let OpType::FuncDefn(func) = h.optype_mut(parent) else {
+        unreachable!("dataflow templates are wrapped in a function");
+    };
+    *func.signature_mut() =
+        hugr_core::types::PolyFuncType::new(params.to_vec(), func.signature().body().clone());
+}
+
 impl Default for ReplaceTypes {
     fn default() -> Self {
-        let mut res = Self::new_empty();
-        res.linearize = DelegatingLinearizer::default();
-        res.meta_policy = MetadataPropagationPolicy::default();
-        res.replace_consts_parametrized(array_type_def(), handlers::array_const);
-        res.replace_consts_parametrized(list_type_def(), list_const);
-        res
+        Self::new_with_op_version_matching(false)
     }
 }
 
@@ -409,6 +459,25 @@ pub enum ReplaceTypesError {
 }
 
 impl ReplaceTypes {
+    /// Creates a pass with the default handlers and configures how operation replacements match.
+    ///
+    /// By default, operations with the same qualified name match across extension versions.
+    /// Set `match_op_versions` to `true` to require the source extension version to match
+    /// for both concrete and parameterized operation replacements.
+    #[must_use]
+    pub fn new_with_op_version_matching(match_op_versions: bool) -> Self {
+        let mut res = Self {
+            match_op_versions,
+            linearize: DelegatingLinearizer::default(),
+            meta_policy: MetadataPropagationPolicy::default(),
+            ..Self::new_empty()
+        };
+        res.replace_consts_parametrized(array_type_def(), handlers::array_const);
+        res.replace_consts_parametrized(list_type_def(), list_const);
+        handlers::register_cell_read(&mut res);
+        res
+    }
+
     /// Makes a new instance. Unlike [`Self::default`], this does not understand
     /// any extension types, even those in the prelude.
     #[must_use]
@@ -417,7 +486,9 @@ impl ReplaceTypes {
             type_map: Default::default(),
             param_types: Default::default(),
             linearize: DelegatingLinearizer::new_empty(),
+            match_op_versions: false,
             op_map: Default::default(),
+            generated_ops: Default::default(),
             param_ops: Default::default(),
             consts: Default::default(),
             param_consts: Default::default(),
@@ -451,8 +522,22 @@ impl ReplaceTypes {
         // We could check that 'dest' is copyable, 'src' is linear, or relevant copy and
         // discard functions are registered with the linearizer; but since we can't check
         // that for parametrized types, we'll be consistent and not check here either.
-        self.type_map
-            .insert(src, (dest, ReplacementOptions::recursive()));
+        self.set_replace_type_with_options(src, dest, ReplacementOptions::recursive());
+    }
+
+    /// Replace `src` with `dest`, controlling processing of the supplied target.
+    ///
+    /// With [`ReplacementOptions::default`], `dest` is inserted unchanged, even if
+    /// it contains `src`. Original nested types and operation arguments are still
+    /// transformed. The precedence, constant and linearity requirements of
+    /// [`Self::set_replace_type`] also apply.
+    pub fn set_replace_type_with_options(
+        &mut self,
+        src: CustomType,
+        dest: Type,
+        options: ReplacementOptions,
+    ) {
+        self.type_map.insert(src, (dest, options));
     }
 
     /// Configures this instance to change occurrences of a parameterized type `src`
@@ -536,10 +621,72 @@ impl ReplaceTypes {
     /// Hugrs, as substitution (parametric polymorphism) happening later will not respect
     /// this replacement.
     pub fn set_replace_op(&mut self, src: &ExtensionOp, dest: NodeTemplate) {
-        self.op_map.insert(
-            OpHashWrapper::from(src),
-            (dest, ReplacementOptions::recursive()),
-        );
+        let key = OpHashWrapper::new(src, self.match_op_versions);
+        self.generated_ops.swap_remove(&key);
+        self.op_map
+            .insert(key, (dest, ReplacementOptions::recursive()));
+    }
+
+    /// Register a [`NodeTemplate::call_to_function`] template whose public definitions
+    /// are owned by this lowerer. Other template kinds do not link helper definitions.
+    pub(crate) fn set_replace_generated_op(&mut self, src: &ExtensionOp, dest: NodeTemplate) {
+        assert!(matches!(dest, NodeTemplate::LinkedHugr(..)));
+        self.set_replace_op(src, dest);
+        self.generated_ops
+            .insert(OpHashWrapper::new(src, self.match_op_versions));
+    }
+
+    /// Reserve declarations, renaming conflicting definitions in generated templates.
+    pub(crate) fn reserve_function_declarations(
+        &mut self,
+        hugr: &impl HugrView<Node = Node>,
+        declarations: &HashSet<String>,
+    ) -> HashSet<String> {
+        let mut occupied = self.reserved_function_names(hugr);
+        if declarations.is_empty() {
+            return occupied;
+        }
+        occupied.extend(declarations.iter().cloned());
+        for key in &self.generated_ops {
+            let Some((NodeTemplate::LinkedHugr(h, _), _)) = self.op_map.get_mut(key) else {
+                unreachable!("generated operations must have registered LinkedHugr templates");
+            };
+            for node in h.children(h.module_root()).collect::<Vec<_>>() {
+                if let OpType::FuncDefn(f) = h.optype_mut(node)
+                    && f.visibility() == &Visibility::Public
+                    && declarations.contains(f.func_name())
+                {
+                    *f.func_name_mut() = reserve_function_name(f.func_name(), &mut occupied);
+                }
+            }
+        }
+        occupied
+    }
+
+    /// Collect module-level function symbols from the target and registered
+    /// templates, including private functions and declarations.
+    fn reserved_function_names(&self, hugr: &impl HugrView<Node = Node>) -> HashSet<String> {
+        fn function_names(h: &impl HugrView<Node = Node>) -> impl Iterator<Item = &str> {
+            h.children(h.module_root())
+                .filter_map(|n| match h.get_optype(n) {
+                    OpType::FuncDefn(f) => Some(f.func_name().as_str()),
+                    OpType::FuncDecl(f) => Some(f.func_name().as_str()),
+                    _ => None,
+                })
+        }
+        function_names(hugr)
+            .chain(self.op_map.values().flat_map(|(template, _)| {
+                match template {
+                    NodeTemplate::LinkedHugr(h, _) | NodeTemplate::CompoundOp(h) => {
+                        Some(h.as_ref())
+                    }
+                    NodeTemplate::SingleOp(_) => None,
+                }
+                .into_iter()
+                .flat_map(function_names)
+            }))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Configures this instance to change occurrences of a parameterized op `src`
@@ -557,9 +704,27 @@ impl ReplaceTypes {
         dest_fn: impl Fn(&[TypeArg], &ReplaceTypes) -> Result<Option<NodeTemplate>, ReplaceTypesError>
         + 'static,
     ) {
+        self.set_replace_parametrized_op_with_options(
+            src,
+            move |args, pass, _params| dest_fn(args, pass),
+            ReplacementOptions::recursive(),
+        );
+    }
+
+    fn set_replace_parametrized_op_with_options(
+        &mut self,
+        src: &OpDef,
+        dest_fn: impl Fn(
+            &[TypeArg],
+            &ReplaceTypes,
+            &[TypeParam],
+        ) -> Result<Option<NodeTemplate>, ReplaceTypesError>
+        + 'static,
+        options: ReplacementOptions,
+    ) {
         self.param_ops.insert(
-            src.into(),
-            (Arc::new(dest_fn), ReplacementOptions::recursive()),
+            ParametricOp::new(src, self.match_op_versions),
+            (Arc::new(dest_fn), options),
         );
     }
 
@@ -701,21 +866,22 @@ impl ReplaceTypes {
 
             OpType::Const(Const { value, .. }) => self.change_value(value),
             OpType::ExtensionOp(ext_op) => Ok({
-                let def = ext_op.def_arc();
+                let def = ext_op.def_arc().clone();
                 let mut changed = false;
-                let replacement = match self.op_map.get(&OpHashWrapper::from(&*ext_op)) {
+                let key = OpHashWrapper::new(ext_op, self.match_op_versions);
+                let replacement = match self.op_map.get(&key) {
                     r @ Some(_) => r.cloned(),
                     None => {
                         let mut args = ext_op.args().to_vec();
                         changed = args.transform(self)?;
-                        let r2 = match self.param_ops.get(&def.as_ref().into()) {
+                        let key = ParametricOp::new(&def, self.match_op_versions);
+                        let r2 = match self.param_ops.get(&key) {
                             None => None,
-                            Some((rep_fn, opts)) => {
-                                rep_fn(&args, self)?.map(|nt| (nt, opts.clone()))
-                            }
+                            Some((rep_fn, opts)) => rep_fn(&args, self, enclosing_params(hugr, n))?
+                                .map(|nt| (nt, opts.clone())),
                         };
                         if r2.is_none() && changed {
-                            *ext_op = ExtensionOp::new(def.clone(), args)?;
+                            *hugr.optype_mut(n) = ExtensionOp::new(def, args)?.into();
                         }
                         r2
                     }
@@ -783,7 +949,10 @@ impl ReplaceTypes {
                     if targets.len() != 1 {
                         hugr.disconnect(n, outp);
                         let src = Wire::new(n, outp);
-                        self.linearize.insert_copy_discard(hugr, src, &targets)?;
+                        let params = enclosing_params(hugr, n).to_vec();
+                        self.linearize
+                            .with_params(&params)
+                            .insert_copy_discard(hugr, src, &targets)?;
                     }
                 }
             }
@@ -831,13 +1000,15 @@ pub mod handlers;
 #[derive(Clone, Hash, PartialEq, Eq)]
 struct OpHashWrapper {
     op_name: String, // Only because SmolStr not in hugr-passes yet
+    extension_version: Option<Version>,
     args: Vec<TypeArg>,
 }
 
-impl From<&ExtensionOp> for OpHashWrapper {
-    fn from(op: &ExtensionOp) -> Self {
+impl OpHashWrapper {
+    fn new(op: &ExtensionOp, match_version: bool) -> Self {
         Self {
             op_name: op.qualified_id().to_string(),
+            extension_version: match_version.then(|| op.extension_version()),
             args: op.args().to_vec(),
         }
     }
@@ -860,11 +1031,15 @@ impl From<&CustomType> for ParametricType {
 
 // Separate from above for clarity
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ParametricOp(ExtensionId, String);
+struct ParametricOp(ExtensionId, Option<Version>, String);
 
-impl From<&OpDef> for ParametricOp {
-    fn from(value: &OpDef) -> Self {
-        Self(value.extension_id().clone(), value.name().to_string())
+impl ParametricOp {
+    fn new(value: &OpDef, match_version: bool) -> Self {
+        Self(
+            value.extension_id().clone(),
+            match_version.then(|| value.extension_version()),
+            value.name().to_string(),
+        )
     }
 }
 
@@ -899,7 +1074,8 @@ pub(super) mod test {
         ListOp, ListOpInst, ListValue, list_type, list_type_def,
     };
     use hugr_core::types::{
-        EdgeKind, PolyFuncType, Signature, SumType, Term, Type, TypeArg, TypeBound, TypeRow,
+        EdgeKind, PolyFuncType, Signature, SumType, Term, Transformable, Type, TypeArg, TypeBound,
+        TypeRow,
     };
     use hugr_core::{Direction, Extension, HugrView, Port, Visibility, type_row};
     use itertools::Itertools;
@@ -908,6 +1084,41 @@ pub(super) mod test {
     use crate::passes::{ComposablePass, mangle_name};
 
     use super::{NodeTemplate, ReplaceTypes, handlers::list_const};
+
+    #[test]
+    fn complete_target_preserves_payload_and_traverses_original_types() {
+        let nested = |ty: Type| {
+            Type::new_tuple([
+                ty.clone(),
+                array_type(2, ty.clone()),
+                borrow_array_type(3, ty.clone()),
+                Type::new_function(Signature::new_endo([ty])),
+            ])
+        };
+        let target = list_type(usize_t());
+        let mut ty = nested(usize_t());
+        let mut pass = ReplaceTypes::default();
+        pass.set_replace_type_with_options(
+            usize_t().as_extension().unwrap().clone(),
+            target.clone(),
+            super::ReplacementOptions::default(),
+        );
+        assert!(ty.transform(&pass).unwrap());
+        assert_eq!(ty, nested(target));
+    }
+
+    #[test]
+    fn recursive_setter_keeps_transitive_behavior() {
+        let mut pass = ReplaceTypes::default();
+        pass.set_replace_type(
+            usize_t().as_extension().unwrap().clone(),
+            list_type(i64_t()),
+        );
+        pass.set_replace_type(i64_t().as_extension().unwrap().clone(), bool_t());
+        let mut ty = usize_t();
+        assert!(ty.transform(&pass).unwrap());
+        assert_eq!(ty, list_type(bool_t()));
+    }
 
     pub(super) const PACKED_VEC: &str = "PackedVec";
     pub(super) const READ: &str = "read";
@@ -1244,6 +1455,7 @@ pub(super) mod test {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
     fn partial_replace() {
         let e = Extension::new_arc(
             IdentList::new_unchecked("NoBoundsCheck"),

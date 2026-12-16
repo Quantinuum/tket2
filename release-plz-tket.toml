@@ -56,3 +56,7 @@ git_release_latest = true
 [[package]]
 name = "tket-qsystem"
 release = true
+
+[[package]]
+name = "tket-migrate"
+release = true
