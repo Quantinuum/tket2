@@ -20,11 +20,11 @@ mod default_maps;
 mod error;
 mod extension_loading;
 /// Apply extension migrations to a HUGR.
-mod hugr_migration;
+mod migration;
 /// Define versioned operations, types, and their replacements.
 mod update_maps;
 
 pub use error::{ExtensionLookupError, MigrationError, ReplacementError, VersionedElementError};
 pub use extension_loading::{MIGRATION_EXTENSION_REGISTRY, migration_extension_registry};
-pub use hugr_migration::{migrate_bytes_default, migrate_hugr_default};
+pub use migration::{migrate_bytes_default, migrate_hugr_default};
 pub use update_maps::VersionedElement;
