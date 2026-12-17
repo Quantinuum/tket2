@@ -1,5 +1,8 @@
-use super::{Migration, migrate_bytes_default, migrate_hugr_default, test_helpers::*};
-use crate::update_maps::{OpMapping, OpReplacementTemplate, SimpleTemplate};
+use super::{Migration, test_helpers::*};
+use crate::{
+    extension_loading::{load_outdated_hugr, load_outdated_package},
+    update_maps::{OpMapping, OpReplacementTemplate, SimpleTemplate},
+};
 use hugr::{
     Extension, Hugr, HugrView,
     builder::{DFGBuilder, Dataflow, DataflowHugr},
@@ -13,18 +16,18 @@ use hugr::{
 use std::{error::Error, path::PathBuf};
 use tket::passes::replace_types::NodeTemplate;
 
+/// Migrates a graph directly and after loading it with the bundled definitions.
 fn migrate_from_hugr_and_bytes(hugr: Hugr) -> Result<[Hugr; 2], Box<dyn Error>> {
     // Package::from_hugr omits extension definitions, so loading the bytes
-    // must resolve the legacy operations and types from the local registry.
+    // must resolve the legacy operations and types from the bundled registry.
     let package = Package::from_hugr(hugr.clone());
     assert!(package.extensions.is_empty());
     let mut bytes = Vec::new();
     package.store(&mut bytes, EnvelopeConfig::text())?;
     assert!(Hugr::load(bytes.as_slice(), None).is_err());
-    Ok([
-        migrate_hugr_default(hugr)?,
-        migrate_bytes_default(bytes.as_slice())?,
-    ])
+    let loaded = load_outdated_hugr(bytes.as_slice())?;
+    let migration = Migration::new();
+    Ok([migration.apply(hugr)?, migration.apply(loaded)?])
 }
 
 #[test]
@@ -32,7 +35,7 @@ fn empty_maps_preserve_an_existing_graph() -> Result<(), Box<dyn Error>> {
     // Keep real old-extension operations: migration must not change them.
     let hugr = bool_graph()?;
     let before = hugr.mermaid_string();
-    let new_hugr = Migration::new().apply(hugr)?;
+    let new_hugr = Migration::new_empty().apply(hugr)?;
     new_hugr.validate()?;
     assert_eq!(new_hugr.mermaid_string(), before);
     Ok(())
@@ -76,10 +79,9 @@ fn migration_preserves_custom_extensions() -> Result<(), Box<dyn Error>> {
     let mut bytes = Vec::new();
     package.store(&mut bytes, EnvelopeConfig::text())?;
 
-    for migrated in [
-        migrate_hugr_default(hugr)?,
-        migrate_bytes_default(bytes.as_slice())?,
-    ] {
+    let loaded = load_outdated_hugr(bytes.as_slice())?;
+    let migration = Migration::new();
+    for migrated in [migration.apply(hugr)?, migration.apply(loaded)?] {
         migrated.validate()?;
         assert!(migrated.extensions().contains("custom"));
         assert!(
@@ -127,7 +129,7 @@ fn valid_mapping_for_unused_operation_preserves_graph() -> Result<(), Box<dyn Er
             identity_graph()?,
         ))),
     );
-    let mut migration = Migration::new();
+    let mut migration = Migration::new_empty();
     migration.add_op_mapping(ops);
     let new_hugr = migration.apply(hugr)?;
     new_hugr.validate()?;
@@ -154,6 +156,40 @@ fn migrate_boolean_dataflow_and_control_flow() -> Result<(), Box<dyn Error>> {
                     .is_none_or(|op| op.extension_id().to_string() != "tket.bool")
             }));
         }
+    }
+    Ok(())
+}
+
+/// Test updating a whole package.
+///
+/// Note: We don't currently update the bundled extension definitions within the
+/// package.
+#[test]
+fn migrate_package_with_multiple_modules() -> Result<(), Box<dyn Error>> {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("extensions/tket/bool-0.2.0.json");
+    let registry = load_registry(&[fixture])?;
+    let package = Package::new([
+        build_legacy_bool_hugr(&registry)?,
+        build_bool_cfg_hugr(&registry)?,
+    ]);
+    let bytes = package.store_str(EnvelopeConfig::text())?;
+    assert!(Package::load(bytes.as_bytes(), None).is_err());
+
+    let loaded = load_outdated_package(bytes.as_bytes())?;
+    assert_eq!(loaded.modules.len(), 2);
+    for module in &loaded.modules {
+        assert!(module.extensions().contains("tket.bool"));
+    }
+
+    let migrated = Migration::new().apply_pkg(loaded)?;
+    migrated.validate()?;
+    assert_eq!(migrated.modules.len(), 2);
+    for (module, original) in migrated.modules.iter().zip(&package.modules) {
+        assert_eq!(
+            module.entrypoint_optype().tag(),
+            original.entrypoint_optype().tag()
+        );
+        assert!(!module.extensions().contains("tket.bool"));
     }
     Ok(())
 }
