@@ -1,30 +1,54 @@
 //! Migrate HUGR extension operations, types, and constants between versions.
 //!
-//! Use [`migrate_hugr_default`] to migrate an existing HUGR, or
-//! [`migrate_bytes_default`] to load and migrate a serialized HUGR.
-//! Both use bundled extension definitions and the default migration rules to
-//! update legacy TKET quantum and boolean operations, the opaque boolean type, and its constants.
+//! Use [`Migration::new`] to build the default migration rules. These update
+//! legacy TKET quantum and boolean operations, the opaque boolean type, and its constants.
+//! To read a serialized HUGR before migrating it, use
+//! [`extension_loading::load_outdated_hugr`] to resolve its extensions against the bundled registry.
 //! The migrated HUGR is validated before being returned.
 //!
 //! ```
 //! use hugr::Hugr;
-//! use tket_migrate::migrate_bytes_default;
+//! use tket_migrate::{Migration, extension_loading::load_outdated_hugr};
 //!
 //! fn load(bytes: &[u8]) -> Result<Hugr, Box<dyn std::error::Error>> {
-//!     Ok(migrate_bytes_default(bytes)?)
+//!     let hugr = load_outdated_hugr(bytes)?;
+//!     Ok(Migration::new().apply(hugr)?)
 //! }
 //! ```
+
+pub mod extension_loading;
+pub mod migration;
 
 /// Default mappings for TKET quantum operations and legacy boolean operations, types, and constants.
 mod default_maps;
 mod error;
-mod extension_loading;
-/// Apply extension migrations to a HUGR.
-mod migration;
 /// Define versioned operations, types, and their replacements.
 mod update_maps;
 
 pub use error::{ExtensionLookupError, MigrationError, ReplacementError, VersionedElementError};
 pub use extension_loading::{MIGRATION_EXTENSION_REGISTRY, migration_extension_registry};
-pub use migration::{migrate_bytes_default, migrate_hugr_default};
+pub use migration::Migration;
 pub use update_maps::VersionedElement;
+
+use hugr::Hugr;
+use std::io;
+
+/// Upgrades `tket.quantum@0.2.1` operations to `0.3.0` and migrates
+/// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
+///
+/// Returns the validated HUGR after resolving extension definitions against the bundled
+/// registry combined with the input HUGR's definitions.
+#[deprecated(since = "0.1.2", note = "Use Migration::new().apply(hugr) instead")]
+pub fn migrate_hugr_default(hugr: Hugr) -> Result<Hugr, MigrationError> {
+    Migration::new().apply(hugr)
+}
+
+/// Loads a serialized HUGR using the bundled registry and applies [`migrate_hugr_default`].
+#[deprecated(
+    since = "0.1.2",
+    note = "Use `::extension_loading::load_outdated_hugr` and `Migration::new().apply(hugr)` instead"
+)]
+pub fn migrate_bytes_default(bytes: impl io::BufRead) -> Result<Hugr, MigrationError> {
+    let hugr = extension_loading::load_outdated_hugr(bytes)?;
+    Migration::new().apply(hugr)
+}
