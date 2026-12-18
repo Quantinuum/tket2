@@ -1,11 +1,16 @@
-use std::io;
+//! Definition of the extension migration framework.
+//!
+//! [Migration]s can be run on loaded hugrs to update old ops, types, and const
+//! definitions to newer extension versions.
+
+use std::mem;
 
 use crate::{
-    default_maps::DEFAULT_MIGRATION,
     error::MigrationError,
     extension_loading::MIGRATION_EXTENSION_REGISTRY,
     update_maps::{ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, VersionedMapping},
 };
+use hugr::package::Package;
 use hugr::{Hugr, HugrView};
 use tket::passes::{ComposablePass, ReplaceTypes};
 
@@ -15,16 +20,20 @@ pub(crate) mod test_helpers;
 #[cfg(test)]
 mod test;
 
-/// Ordered groups of operation, type, and constant mappings.
-pub(crate) struct Migration {
+/// Migration tool for Hugrs and Packages.
+///
+/// Contains groups of operation, type, and constant mapping definitions.
+pub struct Migration {
     op_mappings: Vec<OpMapping>,
     type_mappings: Vec<TypeMapping>,
     const_mappings: Vec<ConstMapping>,
 }
 
 impl Migration {
-    /// Creates an empty migration.
-    pub(crate) fn new() -> Self {
+    /// Creates an empty migration, with no operation, type, or constant mappings.
+    ///
+    /// See [`Migration::default`] for a migration with the default bundled rules.
+    pub(crate) fn new_empty() -> Self {
         Self {
             op_mappings: Vec::new(),
             type_mappings: Vec::new(),
@@ -47,10 +56,10 @@ impl Migration {
         self.const_mappings.push(mapping);
     }
 
-    /// Applies the rules in one pass and returns the validated HUGR.
+    /// Applies the migration rules in one pass and returns the validated HUGR.
     ///
     /// All type replacements are registered before operation templates are built.
-    fn apply(&self, mut hugr: Hugr) -> Result<Hugr, MigrationError> {
+    pub fn apply(&self, mut hugr: Hugr) -> Result<Hugr, MigrationError> {
         // Retain the input definitions before replacements update the graph's registry.
         let mut registry = MIGRATION_EXTENSION_REGISTRY.clone();
         registry.extend(hugr.extensions());
@@ -88,19 +97,18 @@ impl Migration {
 
         Ok(hugr)
     }
-}
 
-/// Upgrades `tket.quantum@0.2.1` operations to `0.3.0` and migrates
-/// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
-///
-/// Returns the validated HUGR after resolving extension definitions against the bundled
-/// registry combined with the input HUGR's definitions.
-pub fn migrate_hugr_default(hugr: Hugr) -> Result<Hugr, MigrationError> {
-    DEFAULT_MIGRATION.apply(hugr)
-}
-
-/// Loads a serialized HUGR using the bundled registry and applies [`migrate_hugr_default`].
-pub fn migrate_bytes_default(bytes: impl io::BufRead) -> Result<Hugr, MigrationError> {
-    let hugr = Hugr::load(bytes, Some(&MIGRATION_EXTENSION_REGISTRY))?;
-    migrate_hugr_default(hugr)
+    /// Applies the migration rules in one pass to all the hugrs contained in a package.
+    ///
+    /// The HUGRs are validated after applying the migration rules.
+    //
+    // TODO: Should we update the bundled extension definitions as well?
+    // We may want extension-specific migrations to declare that.
+    pub fn apply_pkg(&self, mut package: Package) -> Result<Package, MigrationError> {
+        for module in &mut package.modules {
+            let hugr = mem::take(module);
+            *module = self.apply(hugr)?;
+        }
+        Ok(package)
+    }
 }
