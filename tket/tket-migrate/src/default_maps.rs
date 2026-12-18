@@ -12,7 +12,7 @@ use hugr::ops::{
 use hugr::types::{Signature, Type};
 
 use crate::extension_loading::{get_extension, get_extension_op_by_name};
-use crate::hugr_migration::Migration;
+use crate::migration::Migration;
 use crate::update_maps::{
     ConstMapping, OpMapping, OpReplacementTemplate, SimpleTemplate, TypeMapping,
 };
