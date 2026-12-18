@@ -2112,7 +2112,6 @@ fn standalone_reassemble_preserves_repeated_bit_outputs(circ_preset_bits: Hugr) 
     let reassembled_function = reassembled
         .children(reassembled.module_root())
         .exactly_one()
-        .ok()
         .expect("single reassembled function");
     let reassembled_signature = reassembled
         .get_optype(reassembled_function)
