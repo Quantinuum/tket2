@@ -1,6 +1,6 @@
 [package]
 name = "tket-qsystem"
-version = "0.30.3"
+version = "0.30.4"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -22,7 +22,7 @@ name = "tket-qsystem"
 required-features = ["cli"]
 
 [dependencies]
-tket = { path = "../tket-rs", version = "0.23.3" }
+tket = { path = "../tket-rs", version = "0.23.4" }
 
 hugr.workspace = true
 hugr-core.workspace = true

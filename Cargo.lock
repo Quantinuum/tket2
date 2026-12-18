@@ -2897,7 +2897,7 @@ version = "0.1.1"
 
 [[package]]
 name = "tket"
-version = "0.23.3"
+version = "0.23.4"
 dependencies = [
  "anyhow",
  "ascent",
@@ -2964,7 +2964,7 @@ dependencies = [
 
 [[package]]
 name = "tket-migrate"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hugr",
  "hugr-core",
@@ -3001,7 +3001,7 @@ dependencies = [
 
 [[package]]
 name = "tket-qsystem"
-version = "0.30.3"
+version = "0.30.4"
 dependencies = [
  "anyhow",
  "clap",
