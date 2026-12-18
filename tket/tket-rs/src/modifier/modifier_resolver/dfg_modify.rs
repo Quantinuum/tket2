@@ -401,59 +401,12 @@ impl<N: HugrNode> ModifierResolver<N> {
         h: &impl HugrView<Node = N>,
         func: N,
     ) -> Result<Option<N>, ModifierResolverErrors<N>> {
-        let func_name = h
-            .get_optype(func)
-            .as_func_defn()
-            .map(|defn| defn.func_name().to_string())
-            .unwrap_or_default();
-
-        // Custom powered function are not supported (so far)
+        // Custom powered functions are not supported (so far)
         if !self.modifiers().exponent_inputs.is_empty() {
             return Ok(None);
         }
-        let requested_control_qubits = self.control_num();
-
-        match (requested_control_qubits, self.modifiers().dagger) {
-            (0, true) => {
-                let Some(impl_name) = h
-                    .try_get_metadata::<metadata::DaggeredImplementation>(func)
-                    .map_err(|e| {
-                        ModifierResolverErrors::unreachable(format!(
-                            "Failed to read daggered implementation metadata for `{func_name}`: {e}"
-                        ))
-                    })?
-                else {
-                    return Ok(None);
-                };
-                let impl_func = find_module_func_by_name(h, &impl_name).ok_or_else(|| {
-                    ModifierResolverErrors::unreachable(format!(
-                        "Daggered implementation `{impl_name}` for function `{func_name}` not found."
-                    ))
-                })?;
-                Ok(Some(impl_func))
-            }
-            (n, false) if n > 0 => {
-                let impl_names = h
-                    .try_get_metadata::<metadata::ControlledImplementations>(func)
-                    .map_err(|e| {
-                         ModifierResolverErrors::unreachable(format!(
-                             "Failed to read controlled implementation metadata for `{func_name}`: {e}"
-                         ))
-                     })?;
-                find_controlled_implementation(h, impl_names, n, &func_name)
-            }
-            (n, true) if n > 0 => {
-                let impl_names = h
-                    .try_get_metadata::<metadata::CtrlDaggeredImplementations>(func)
-                    .map_err(|e| {
-                         ModifierResolverErrors::unreachable(format!(
-                             "Failed to read controlled-daggered implementation metadata for `{func_name}`: {e}"
-                         ))
-                     })?;
-                find_controlled_implementation(h, impl_names, n, &func_name)
-            }
-            _ => Ok(None),
-        }
+        // NICOLA: TODO: See if this helper is really needed
+        lookup_custom_implementation(h, func, self.control_num(), self.modifiers().dagger, false)
     }
 
     /// Return a cached adapter for a custom controlled implementation.
@@ -1280,6 +1233,79 @@ fn pack_control_groups(
             Ok(group)
         })
         .collect()
+}
+
+/// Looks up the custom implementation of `func` registered for the given modifiers.
+fn lookup_custom_implementation<N: HugrNode>(
+    h: &impl HugrView<Node = N>,
+    func: N,
+    control_num: usize,
+    dagger: bool,
+    powered: bool,
+) -> Result<Option<N>, ModifierResolverErrors<N>> {
+    let func_name = h
+        .get_optype(func)
+        .as_func_defn()
+        .map(|defn| defn.func_name().to_string())
+        .unwrap_or_default();
+    let read_error = |kind: &str, e: &dyn std::fmt::Display| {
+        ModifierResolverErrors::unreachable(format!(
+            "Failed to read {kind} implementation metadata for `{func_name}`: {e}"
+        ))
+    };
+    let func_node_if_required = |impl_name: Option<String>, kind: &str| match impl_name {
+        None => Ok(None),
+        Some(impl_name) => find_module_func_by_name(h, &impl_name)
+            .map(Some)
+            .ok_or_else(|| {
+                ModifierResolverErrors::unreachable(format!(
+                    "{kind} implementation `{impl_name}` for function `{func_name}` not found."
+                ))
+            }),
+    };
+
+    match (control_num, dagger, powered) {
+        (0, false, false) => Ok(None),
+        (0, true, false) => func_node_if_required(
+            h.try_get_metadata::<metadata::DaggeredImplementation>(func)
+                .map_err(|e| read_error("daggered", &e))?,
+            "Daggered",
+        ),
+        (0, false, true) => func_node_if_required(
+            h.try_get_metadata::<metadata::PoweredImplementation>(func)
+                .map_err(|e| read_error("powered", &e))?,
+            "Powered",
+        ),
+        (0, true, true) => func_node_if_required(
+            h.try_get_metadata::<metadata::PowerDaggeredImplementation>(func)
+                .map_err(|e| read_error("power-daggered", &e))?,
+            "Power-daggered",
+        ),
+        (n, false, false) => {
+            let impl_names = h
+                .try_get_metadata::<metadata::ControlledImplementations>(func)
+                .map_err(|e| read_error("controlled", &e))?;
+            find_controlled_implementation(h, impl_names, n, &func_name)
+        }
+        (n, true, false) => {
+            let impl_names = h
+                .try_get_metadata::<metadata::CtrlDaggeredImplementations>(func)
+                .map_err(|e| read_error("controlled-daggered", &e))?;
+            find_controlled_implementation(h, impl_names, n, &func_name)
+        }
+        (n, false, true) => {
+            let impl_names = h
+                .try_get_metadata::<metadata::CtrlPoweredImplementations>(func)
+                .map_err(|e| read_error("controlled-powered", &e))?;
+            find_controlled_implementation(h, impl_names, n, &func_name)
+        }
+        (n, true, true) => {
+            let impl_names = h
+                .try_get_metadata::<metadata::CtrlPowerDaggeredImplementations>(func)
+                .map_err(|e| read_error("controlled-power-daggered", &e))?;
+            find_controlled_implementation(h, impl_names, n, &func_name)
+        }
+    }
 }
 
 /// Finds a function definition named `func_name` among the children of the module root.
