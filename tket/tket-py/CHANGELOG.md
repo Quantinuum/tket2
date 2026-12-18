@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.19](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.18...tket-py-v0.15.19) (2026-12-18)
+
+
+### Features
+
+* Rename tket-migrate local registry and publicly export ([#2219](https://github.com/Quantinuum/tket2/issues/2219)) ([361297d](https://github.com/Quantinuum/tket2/commit/361297dabbe2bd7abbdd14207647e4a8f0a6f1a8))
+
+
+### Bug Fixes
+
+* **LocalizeEdges:** respect entrypoint; handle CFGs with `dom` but not `ext` edges ([#2214](https://github.com/Quantinuum/tket2/issues/2214)) ([a1e57dc](https://github.com/Quantinuum/tket2/commit/a1e57dc51c8780c6944d539d2180456ef9eb351d))
+* Provide signatures for polymorphic extension ops upon instantiation ([#2222](https://github.com/Quantinuum/tket2/issues/2222)) ([a315816](https://github.com/Quantinuum/tket2/commit/a31581616c2b160ec9385035fdfc6cb7522077eb))
+
 ## [0.15.18](https://github.com/Quantinuum/tket2/compare/tket-py-v0.15.17...tket-py-v0.15.18) (2026-12-04)
 
 ### Features
