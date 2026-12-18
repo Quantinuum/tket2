@@ -103,7 +103,7 @@ If you want to use the `tket` python library directly from the repository, you c
 just tket/build
 ```
 
-This will build the python wheels and make them available in the `target/wheels` folder.
+This will build the release python wheels and make them available in the `target/wheels` folder.
 
 Alternatively, you can build the package directly into a virtual environment as an editable package.
 That way, you can make changes to the python code and see the changes reflected in your environment.

@@ -44,7 +44,7 @@ homepage = "https://github.com/quantinuum/tket2/tree/main/tket/tket-py"
 repository = "https://github.com/quantinuum/tket2/tree/main/tket/tket-py"
 
 [build-system]
-requires = ["maturin~=1.7"]
+requires = ["maturin>=1.10,<2.0"]
 build-backend = "maturin"
 
 [dependency-groups]
@@ -58,6 +58,7 @@ docs = [
 
 [tool.maturin]
 # Make sure to copy any changes to the root `pyproject.toml` config too.
+editable-profile = "dev"
 module-name = "tket._tket"
 manifest-path = "Cargo.toml"
 

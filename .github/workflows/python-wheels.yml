@@ -160,7 +160,7 @@ jobs:
         shell: bash
         run: |
           cd ${{ env.MODULE_DIR }}
-          uv run --python ${{ env.PYTHON_VERSION }} \
+          uv run --project ../.. --only-group dev --python ${{ env.PYTHON_VERSION }} \
             ${{ steps.compatibility-flag.outputs.WITH_ZIG_FLAG }} \
             maturin build ${{ steps.compatibility-flag.outputs.COMPATIBILITY_FLAG }} \
             --release \
@@ -175,7 +175,7 @@ jobs:
         shell: bash
         run: |
           cd ${{ env.MODULE_DIR }}
-          uv run --python ${{ env.PYTHON_VERSION }}+freethreaded \
+          uv run --project ../.. --only-group dev --python ${{ env.PYTHON_VERSION }}+freethreaded \
             ${{ steps.compatibility-flag.outputs.WITH_ZIG_FLAG }} \
             maturin build \
             ${{ steps.compatibility-flag.outputs.COMPATIBILITY_FLAG }} \

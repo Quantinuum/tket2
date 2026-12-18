@@ -19,6 +19,7 @@ doc-rust:
 # Run pg-libs Rust tests with stable features.
 [positional-arguments]
 test-rust *TEST_ARGS:
+    # Use `cargo test` rather than nextest for pg-libs tests to allow each test binary to reuse its Python worker.
     uv run --only-group pg-libs cargo test -p 'tk-pg-*' "$@"
 
 # Check pg-libs' Rust and Python code.
