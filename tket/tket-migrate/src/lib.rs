@@ -40,7 +40,7 @@ use std::io;
 /// registry combined with the input HUGR's definitions.
 #[deprecated(since = "0.1.2", note = "Use Migration::new().apply(hugr) instead")]
 pub fn migrate_hugr_default(hugr: Hugr) -> Result<Hugr, MigrationError> {
-    Migration::new().apply(hugr)
+    Migration::default().apply(hugr)
 }
 
 /// Loads a serialized HUGR using the bundled registry and applies [`migrate_hugr_default`].
@@ -50,5 +50,5 @@ pub fn migrate_hugr_default(hugr: Hugr) -> Result<Hugr, MigrationError> {
 )]
 pub fn migrate_bytes_default(bytes: impl io::BufRead) -> Result<Hugr, MigrationError> {
     let hugr = extension_loading::load_outdated_hugr(bytes)?;
-    Migration::new().apply(hugr)
+    Migration::default().apply(hugr)
 }

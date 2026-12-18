@@ -112,9 +112,3 @@ impl Migration {
         Ok(package)
     }
 }
-
-impl Default for Migration {
-    fn default() -> Self {
-        Migration::new()
-    }
-}
