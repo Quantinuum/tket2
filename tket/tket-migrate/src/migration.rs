@@ -32,7 +32,7 @@ pub struct Migration {
 impl Migration {
     /// Creates an empty migration, with no operation, type, or constant mappings.
     ///
-    /// See [`Migration::new`] for a migration with the default bundled rules.
+    /// See [`Migration::default`] for a migration with the default bundled rules.
     pub(crate) fn new_empty() -> Self {
         Self {
             op_mappings: Vec::new(),
@@ -110,11 +110,5 @@ impl Migration {
             *module = self.apply(hugr)?;
         }
         Ok(package)
-    }
-}
-
-impl Default for Migration {
-    fn default() -> Self {
-        Migration::new()
     }
 }
