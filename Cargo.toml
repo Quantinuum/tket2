@@ -84,7 +84,7 @@ bindgen = { version = "0.73", default-features = false, features = [
     "runtime",
 ] }
 conan2 = "0.1.9"
-itertools = "0.15.0"
+itertools = "0.16.0"
 tket-json-rs = "0.8.4"
 portmatching = "0.3.3"
 cgmath = "0.18.0"

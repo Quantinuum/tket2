@@ -1344,6 +1344,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "itertools"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de7aab33a5f321dcd218eee5771b2b5fab21fcc09c39b40b7e2adb8fd882bfe8"
+dependencies = [
+ "either",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2329,7 +2338,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "insta",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "pyo3",
  "rstest 0.29.1",
  "serde",
@@ -2905,7 +2914,7 @@ dependencies = [
  "hugr-core",
  "indexmap 2.14.2",
  "insta",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "lazy_static",
  "num-rational",
  "pastey",
@@ -2974,7 +2983,7 @@ dependencies = [
  "cool_asserts",
  "derive_more 2.1.1",
  "hugr",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "num_cpus",
  "portmatching",
  "pyo3",
@@ -3004,7 +3013,7 @@ dependencies = [
  "hugr-cli",
  "hugr-core",
  "indexmap 2.14.2",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "lazy_static",
  "petgraph 0.8.3",
  "rayon",
@@ -3026,7 +3035,7 @@ dependencies = [
  "bindgen",
  "conan2",
  "hugr",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "libc",
  "rayon",
  "rstest 0.29.1",
