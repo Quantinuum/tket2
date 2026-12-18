@@ -18,11 +18,11 @@ use crate::update_maps::{
 };
 use tket::passes::replace_types::NodeTemplate;
 
-impl Migration {
+impl Default for Migration {
     /// Returns a migration with the default set of operation, type, and constant mappings.
     ///
     /// This includes migrations for the Hugr standard library and `tket.*` extensions.
-    pub fn new() -> Self {
+    fn default() -> Self {
         let mut migration = Migration::new_empty();
         migration.add_op_mapping(get_tket_quantum_op_map());
         migration.add_op_mapping(get_bool_op_map());

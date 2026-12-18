@@ -23,14 +23,14 @@ use tket_migrate::{Migration, extension_loading::load_outdated_hugr};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = BufReader::new(File::open("circuit.hugr")?);
     let hugr = load_outdated_hugr(input)?;
-    let migrated = Migration::new().apply(hugr)?;
+    let migrated = Migration::default().apply(hugr)?;
     migrated.store(File::create("migrated.hugr")?, Default::default())?;
     Ok(())
 }
 ```
 
 `load_outdated_hugr` loads a hugr with potentially outdated extension definitions using the bundled registry.
-If you already have a `Hugr`, pass it directly to `Migration::new().apply(hugr)`.
+If you already have a `Hugr`, pass it directly to `Migration::default().apply(hugr)`.
 `apply` validates the migrated graph before returning it.
 
 See the [changelog] for details.

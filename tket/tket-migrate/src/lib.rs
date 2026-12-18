@@ -1,6 +1,6 @@
 //! Migrate HUGR extension operations, types, and constants between versions.
 //!
-//! Use [`Migration::new`] to build the default migration rules. These update
+//! Use [`Migration::default`] to build the default migration rules. These update
 //! legacy TKET quantum and boolean operations, the opaque boolean type, and its constants.
 //! To read a serialized HUGR before migrating it, use
 //! [`extension_loading::load_outdated_hugr`] to resolve its extensions against the bundled registry.
@@ -12,7 +12,7 @@
 //!
 //! fn load(bytes: &[u8]) -> Result<Hugr, Box<dyn std::error::Error>> {
 //!     let hugr = load_outdated_hugr(bytes)?;
-//!     Ok(Migration::new().apply(hugr)?)
+//!     Ok(Migration::default().apply(hugr)?)
 //! }
 //! ```
 
@@ -38,17 +38,17 @@ use std::io;
 ///
 /// Returns the validated HUGR after resolving extension definitions against the bundled
 /// registry combined with the input HUGR's definitions.
-#[deprecated(since = "0.1.2", note = "Use Migration::new().apply(hugr) instead")]
+#[deprecated(since = "0.1.2", note = "Use Migration::default().apply(hugr) instead")]
 pub fn migrate_hugr_default(hugr: Hugr) -> Result<Hugr, MigrationError> {
-    Migration::new().apply(hugr)
+    Migration::default().apply(hugr)
 }
 
 /// Loads a serialized HUGR using the bundled registry and applies [`migrate_hugr_default`].
 #[deprecated(
     since = "0.1.2",
-    note = "Use `::extension_loading::load_outdated_hugr` and `Migration::new().apply(hugr)` instead"
+    note = "Use `::extension_loading::load_outdated_hugr` and `Migration::default().apply(hugr)` instead"
 )]
 pub fn migrate_bytes_default(bytes: impl io::BufRead) -> Result<Hugr, MigrationError> {
     let hugr = extension_loading::load_outdated_hugr(bytes)?;
-    Migration::new().apply(hugr)
+    Migration::default().apply(hugr)
 }

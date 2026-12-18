@@ -26,7 +26,7 @@ fn migrate_from_hugr_and_bytes(hugr: Hugr) -> Result<[Hugr; 2], Box<dyn Error>> 
     package.store(&mut bytes, EnvelopeConfig::text())?;
     assert!(Hugr::load(bytes.as_slice(), None).is_err());
     let loaded = load_outdated_hugr(bytes.as_slice())?;
-    let migration = Migration::new();
+    let migration = Migration::default();
     Ok([migration.apply(hugr)?, migration.apply(loaded)?])
 }
 
@@ -80,7 +80,7 @@ fn migration_preserves_custom_extensions() -> Result<(), Box<dyn Error>> {
     package.store(&mut bytes, EnvelopeConfig::text())?;
 
     let loaded = load_outdated_hugr(bytes.as_slice())?;
-    let migration = Migration::new();
+    let migration = Migration::default();
     for migrated in [migration.apply(hugr)?, migration.apply(loaded)?] {
         migrated.validate()?;
         assert!(migrated.extensions().contains("custom"));
@@ -181,7 +181,7 @@ fn migrate_package_with_multiple_modules() -> Result<(), Box<dyn Error>> {
         assert!(module.extensions().contains("tket.bool"));
     }
 
-    let migrated = Migration::new().apply_pkg(loaded)?;
+    let migrated = Migration::default().apply_pkg(loaded)?;
     migrated.validate()?;
     assert_eq!(migrated.modules.len(), 2);
     for (module, original) in migrated.modules.iter().zip(&package.modules) {
