@@ -41,7 +41,7 @@ repos:
       - id: ruff-format
         name: ruff format (tket)
         description: Format python code with `ruff`.
-        entry: uv run ruff format tket scripts test_files
+        entry: uv run --only-group dev ruff format tket scripts test_files
         language: system
         files: \.py$
         exclude: ^pg-libs/
@@ -49,7 +49,7 @@ repos:
       - id: ruff-check
         name: ruff (tket)
         description: Check python code with `ruff`.
-        entry: uv run ruff check --fix --exit-non-zero-on-fix tket scripts test_files
+        entry: uv run --only-group dev ruff check --fix --exit-non-zero-on-fix tket scripts test_files
         language: system
         files: \.py$
         exclude: ^pg-libs/
@@ -68,15 +68,6 @@ repos:
         entry: cargo fmt --all -- --check
         language: system
         files: \.rs$
-        exclude: ^pg-libs/
-        pass_filenames: false
-      - id: cargo-check
-        name: cargo check (tket)
-        description: Check rust code with `cargo check`.
-        entry: env RUSTFLAGS="-Dwarnings" uv run -- cargo check --all --all-features --workspace --exclude 'tk-pg-*'
-        language: system
-        files: \.rs$
-        exclude: ^pg-libs/
         pass_filenames: false
       - id: cargo-test
         name: cargo nextest r (tket)
@@ -89,7 +80,7 @@ repos:
       - id: cargo-clippy
         name: cargo clippy (tket)
         description: Run clippy lints with `cargo clippy`.
-        entry: uv run -- cargo clippy --all-features --all-targets --workspace --exclude 'tk-pg-*' -- -D warnings
+        entry: uv run --only-group dev -- cargo clippy --all-features --all-targets --workspace --exclude 'tk-pg-*' -- -D warnings
         language: system
         files: \.rs$
         exclude: ^pg-libs/
@@ -97,7 +88,7 @@ repos:
       - id: cargo-doc
         name: cargo doc (tket)
         description: Generate documentation with `cargo doc`.
-        entry: uv run -- cargo doc --no-deps --all-features --workspace --exclude 'tk-pg-*'
+        entry: uv run --only-group dev -- cargo doc --no-deps --all-features --workspace --exclude 'tk-pg-*'
         language: system
         files: \.rs$
         exclude: ^pg-libs/
@@ -124,20 +115,6 @@ repos:
         language: system
         files: ^pg-libs/.*\.py$
         pass_filenames: false
-      - id: cargo-fmt-pg-libs
-        name: cargo format (pg-libs)
-        description: Format pg-libs rust code with `cargo fmt`.
-        entry: cargo fmt --all -- --check
-        language: system
-        files: ^pg-libs/.*\.rs$
-        pass_filenames: false
-      - id: cargo-check-pg-libs
-        name: cargo check (pg-libs)
-        description: Check pg-libs rust code with `cargo check`.
-        entry: sh -c "cd pg-libs && env RUSTFLAGS='-Dwarnings' cargo check -p 'tk-pg-*'"
-        language: system
-        files: ^pg-libs/.*\.rs$
-        pass_filenames: false
       - id: cargo-clippy-pg-libs
         name: cargo clippy (pg-libs)
         description: Run clippy lints on pg-libs with `cargo clippy`.
@@ -146,9 +123,9 @@ repos:
         files: ^pg-libs/.*\.rs$
         pass_filenames: false
       - id: cargo-test-pg-libs
-        name: cargo nextest r (pg-libs)
-        description: Run pg-libs tests with `cargo nextest r`.
-        entry: sh -c "cd pg-libs && uv run --only-group pg-libs cargo nextest r -p 'tk-pg-*'"
+        name: cargo test (pg-libs)
+        description: Run pg-libs tests with `cargo test`.
+        entry: just pg-libs/test-rust --tests
         language: system
         files: ^pg-libs/.*\.rs$
         pass_filenames: false

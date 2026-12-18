@@ -29,7 +29,7 @@ check: check-rust check-python
 
 # Run all pre-commit hooks, including tests and repository hygiene checks.
 check-pre-commit: _check_nextest_installed
-    uv run pre-commit run --all-files
+    uv run --only-group dev pre-commit run --all-files
 
 # Auto-fix all clippy warnings.
 fix: fix-rust fix-python
@@ -37,7 +37,7 @@ fix: fix-rust fix-python
 fix-rust:
     uv run cargo clippy --all-targets --all-features --workspace --exclude 'tk-pg-*' --fix --allow-staged --allow-dirty
     cargo clippy --all-targets -p 'tk-pg-*' --fix --allow-staged --allow-dirty
-# Auto-fix all python clippy warnings.
+# Auto-fix all python lint warnings.
 fix-python:
     uv run ruff check --fix
 

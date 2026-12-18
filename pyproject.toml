@@ -41,6 +41,7 @@ build-backend = "hatchling.build"
 # Maturin is not the build system for the workspace (it is only used for `tket-py`).
 # We mirror the `tket/tket-py/pyproject.toml` config here so `maturin develop` still works
 # from the root of the workspace.
+editable-profile = "dev"
 manifest-path = "tket/tket-py/Cargo.toml"
 python-source = "tket/tket-py"
 module-name = "tket._tket"

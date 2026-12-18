@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.7.4,<2.0"]
+requires = ["maturin>=1.10,<2.0"]
 build-backend = "maturin"
 
 [dependency-groups]
@@ -46,8 +46,8 @@ dependencies = ["hugr~=0.18.8", "typing-extensions>=4.5"]
 repository = "https://github.com/quantinuum/tket2/tree/main/tket/qis-compiler"
 
 [tool.maturin]
-# Keep the profile unset: wheel builds default to release, while `maturin develop`
-# defaults to dev for fast local iteration.
+# Use Cargo's incremental dev profile when uv installs this package for local use.
+editable-profile = "dev"
 python-source = "python"
 manifest-path = "Cargo.toml"
 features = ["py"]
