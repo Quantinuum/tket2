@@ -19,10 +19,8 @@ test: test-rust test-docs test-python
 # Run the tket and QIS Rust tests.
 [positional-arguments]
 test-rust *TEST_ARGS: _check_nextest_installed
-    # Include all rust features except for `qis-compiler/py`,
-    # as that requires a separate setup for Python bindings.
-    uv run --only-group dev cargo nextest r --workspace --exclude 'tk-pg-*' --exclude tket-py \
-        --features tket/portmatching,tket/rewrite-tracing,badger-optimiser/peak_alloc "$@"
+    uv run --only-group dev cargo nextest r --workspace --exclude 'tk-pg-*' --exclude tket-py --exclude selene-hugr-qis-compiler --all-features "$@"
+    uv run --only-group dev cargo nextest r -p selene-hugr-qis-compiler "$@"
 
 # Run tket's Rust documentation examples.
 test-docs:
