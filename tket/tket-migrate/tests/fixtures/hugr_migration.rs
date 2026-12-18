@@ -2,7 +2,7 @@
 
 use super::Migration;
 use crate::{
-    migrate_bytes_default, migrate_hugr_default,
+    extension_loading::{MIGRATION_EXTENSION_REGISTRY, load_outdated_hugr, load_outdated_package},
     update_maps::{OpMapping, OpReplacementTemplate, SimpleTemplate},
 };
 use hugr::{
@@ -10,7 +10,7 @@ use hugr::{
     envelope::EnvelopeConfig,
     extension::Version,
     hugr::hugrmut::HugrMut,
-    ops::{DataflowOpTrait, ExtensionOp},
+    ops::{DataflowOpTrait, ExtensionOp, OpTrait},
     package::Package,
 };
 use std::{
@@ -25,10 +25,9 @@ fn migrate_from_hugr_and_bytes(hugr: Hugr) -> Result<[Hugr; 2], Box<dyn Error>> 
     let mut bytes = Vec::new();
     Package::from_hugr(hugr.clone()).store(&mut bytes, EnvelopeConfig::text())?;
     assert!(Hugr::load(bytes.as_slice(), None).is_err());
-    Ok([
-        migrate_hugr_default(hugr)?,
-        migrate_bytes_default(bytes.as_slice())?,
-    ])
+    let loaded = load_outdated_hugr(bytes.as_slice())?;
+    let migration = Migration::new();
+    Ok([migration.apply(hugr)?, migration.apply(loaded)?])
 }
 
 /// Iterate over the extension operations whose names, versions, or arguments the tests inspect.
@@ -129,7 +128,7 @@ fn identity_graph() -> Result<Hugr, Box<dyn Error>> {
 fn empty_maps_preserve_an_existing_graph() -> Result<(), Box<dyn Error>> {
     let hugr = bool_graph()?;
     let before = hugr.mermaid_string();
-    let new_hugr = Migration::new().apply(hugr)?;
+    let new_hugr = Migration::new_empty().apply(hugr)?;
     new_hugr.validate()?;
     assert_eq!(new_hugr.mermaid_string(), before);
     Ok(())
@@ -174,7 +173,7 @@ fn valid_mapping_for_unused_operation_preserves_graph() -> Result<(), Box<dyn Er
             identity_graph()?,
         ))),
     );
-    let mut migration = Migration::new();
+    let mut migration = Migration::new_empty();
     migration.add_op_mapping(ops);
     let new_hugr = migration.apply(hugr)?;
     new_hugr.validate()?;
@@ -186,7 +185,6 @@ fn valid_mapping_for_unused_operation_preserves_graph() -> Result<(), Box<dyn Er
 /// returned handles, preserving the numeric lookup ID and the `decode` call's wiring.
 #[test]
 fn migrate_historical_compute_graphs() -> Result<(), Box<dyn Error>> {
-    use crate::extension_loading::LOCAL_REGISTRY;
     use hugr::extension::prelude::option_type;
     use hugr::std_extensions::arithmetic::int_types::INT_TYPES;
     use hugr::types::{Type, TypeArg, TypeRow};
@@ -235,11 +233,16 @@ fn migrate_historical_compute_graphs() -> Result<(), Box<dyn Error>> {
         // The fixture uses unversioned symbols. Supply only the legacy compute
         // definition, with its historical type rows normalized for this loader.
         let mut registry = hugr::std_extensions::STD_REG.clone();
-        registry.register(LOCAL_REGISTRY.get_exact(name, &old).unwrap().clone());
+        registry.register(
+            MIGRATION_EXTENSION_REGISTRY
+                .get_exact(name, &old)
+                .unwrap()
+                .clone(),
+        );
         let source = Hugr::load(bytes, Some(&registry))?;
         check_operations(&source, name, &old);
 
-        let target = LOCAL_REGISTRY.get_exact(name, &new).unwrap();
+        let target = MIGRATION_EXTENSION_REGISTRY.get_exact(name, &new).unwrap();
         let context = Type::from(target.get_type("context").unwrap().instantiate([])?);
         let int = INT_TYPES[5].clone();
         let row = TypeArg::new_list([int.clone()]);
@@ -250,7 +253,8 @@ fn migrate_historical_compute_graphs() -> Result<(), Box<dyn Error>> {
         let outputs = TypeRow::from([int, option_type([context]).into(), func.into()]);
         let migrated = migrate_from_hugr_and_bytes(source)?;
         // Also check that the original unversioned package still loads end to end.
-        for hugr in migrated.into_iter().chain([migrate_bytes_default(bytes)?]) {
+        let loaded = Migration::new().apply(load_outdated_hugr(bytes)?)?;
+        for hugr in migrated.into_iter().chain([loaded]) {
             check_operations(&hugr, name, &new);
             assert_eq!(
                 hugr.signature(hugr.entrypoint()).unwrap().output(),
@@ -421,6 +425,38 @@ fn migrate_boolean_dataflow_and_control_flow() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Test updating every module in a package.
+#[test]
+fn migrate_package_with_multiple_modules() -> Result<(), Box<dyn Error>> {
+    let package = Package::new([
+        Hugr::load(include_bytes!("bool-0.2.0-dataflow.hugr").as_slice(), None)?,
+        Hugr::load(
+            include_bytes!("bool-0.2.0-control-flow.hugr").as_slice(),
+            None,
+        )?,
+    ]);
+    let bytes = package.store_str(EnvelopeConfig::text())?;
+    assert!(Package::load(bytes.as_bytes(), None).is_err());
+
+    let loaded = load_outdated_package(bytes.as_bytes())?;
+    assert_eq!(loaded.modules.len(), 2);
+    for module in &loaded.modules {
+        assert!(module.extensions().contains("tket.bool"));
+    }
+
+    let migrated = Migration::new().apply_pkg(loaded)?;
+    migrated.validate()?;
+    assert_eq!(migrated.modules.len(), 2);
+    for (module, original) in migrated.modules.iter().zip(&package.modules) {
+        assert_eq!(
+            module.entrypoint_optype().tag(),
+            original.entrypoint_optype().tag()
+        );
+        assert!(!module.extensions().contains("tket.bool"));
+    }
+    Ok(())
+}
+
 /// Check that migrating the legacy Boolean conversions preserves the input
 /// package's custom extension and its `identity` operation in both migration APIs.
 #[test]
@@ -433,7 +469,9 @@ fn migration_preserves_custom_extensions() -> Result<(), Box<dyn Error>> {
         .unwrap()
         .instantiate_extension_op("identity", [])?;
     // The custom extension is supplied only by the input package.
-    for migrated in [migrate_hugr_default(hugr)?, migrate_bytes_default(bytes)?] {
+    let migration = Migration::new();
+    let loaded = load_outdated_hugr(bytes)?;
+    for migrated in [migration.apply(hugr)?, migration.apply(loaded)?] {
         migrated.validate()?;
         assert!(migrated.extensions().contains("custom"));
         assert!(extension_ops(&migrated).any(|op| op == &custom_op));

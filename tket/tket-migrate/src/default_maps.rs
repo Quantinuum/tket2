@@ -1,4 +1,4 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use hugr::Extension;
 use hugr::builder::{DFGBuilder, Dataflow, DataflowHugr};
@@ -12,19 +12,19 @@ use hugr::ops::{
 use hugr::types::{ConstTypeError, CustomCheckFailure, Signature, Transformable, Type};
 
 use crate::extension_loading::{get_extension, get_extension_op_by_name};
-use crate::hugr_migration::Migration;
+use crate::migration::Migration;
 use crate::update_maps::{
     ConstMapping, OpMapping, OpReplacementTemplate, SimpleTemplate, TypeMapping,
     TypeReplacementTemplate,
 };
 use tket::passes::replace_types::NodeTemplate;
 
-/// Bundled TKET quantum, boolean, GPU, and WASM migration rules.
-pub(crate) static DEFAULT_MIGRATION: LazyLock<Migration> = LazyLock::new(Migration::default);
-
-impl Default for Migration {
-    fn default() -> Self {
-        let mut migration = Migration::new();
+impl Migration {
+    /// Returns a migration with the default set of operation, type, and constant mappings.
+    ///
+    /// This includes migrations for the Hugr standard library and `tket.*` extensions.
+    pub fn new() -> Self {
+        let mut migration = Migration::new_empty();
         migration.add_op_mapping(get_tket_quantum_op_map());
         migration.add_op_mapping(get_bool_op_map());
         add_compute_mappings(

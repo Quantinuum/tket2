@@ -116,6 +116,7 @@
 //!   that operate on quantum data. We currently raise an error if one is found.
 use fxhash::FxHashSet;
 use hugr::builder::BuildError;
+use hugr_core::hugr::internal::HugrMutInternals;
 use itertools::{Either, Itertools};
 use std::{
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
@@ -139,9 +140,9 @@ use hugr::{
         prelude::{MakeTuple, UnpackTuple, qb_t},
         simple_op::MakeExtensionOp,
     },
-    hugr::hugrmut::HugrMut,
+    hugr::{NodeMetadataMap, hugrmut::HugrMut},
     metadata::Metadata,
-    ops::{CFG, Const, OpTrait, OpType},
+    ops::{CFG, OpTrait, OpType, handle::NodeHandle},
     std_extensions::{arithmetic::int_types::int_type, collections::array::array_type},
     types::{EdgeKind, FuncTypeBase, Signature, Type},
 };
@@ -601,12 +602,19 @@ impl<N: HugrNode> ModifierResolver<N> {
     /// This function adds a node to the builder that is not affected by the modifiers.
     fn add_node_no_modification(
         &mut self,
-        h: &impl HugrMut<Node = N>,
+        h: &impl HugrView<Node = N>,
         old_n: N,
         op: impl Into<OpType>,
         new_dfg: &mut impl Container,
     ) -> Result<Node, ModifierResolverErrors<N>> {
         let node = new_dfg.add_child_node(op);
+        let metadata = h.node_metadata_map(old_n);
+        if !metadata.is_empty() {
+            new_dfg
+                .hugr_mut()
+                .node_metadata_map_mut(node)
+                .clone_from(metadata);
+        }
         for port in h.all_node_ports(old_n) {
             self.map_insert(DirWire(old_n, port), DirWire(node, port))?;
         }
@@ -742,7 +750,9 @@ impl<N: HugrNode> ModifierResolver<N> {
         let power_input_offset = new_call_op.signature.input_count() + 1 - exponent_wires.len();
         // Insert the new loader and call nodes. With no exponents, the new call is equal to the original one.
         let new_load_node = hugr.add_node_before(indirect_call_node, load_op);
+        copy_all_metadata(hugr, load_node, new_load_node);
         let new_call_node = hugr.add_node_before(indirect_call_node, new_call_op);
+        copy_all_metadata(hugr, indirect_call_node, new_call_node);
         hugr.connect(modified_fn, 0, new_load_node, 0);
         hugr.connect(new_load_node, 0, new_call_node, 0);
 
@@ -887,12 +897,7 @@ impl<N: HugrNode> ModifierResolver<N> {
             OpType::ExtensionOp(_) => {
                 self.modify_extension_op(h, target_node, optype, new_dfg)?;
             }
-            // Constants
-            OpType::Const(constant) => {
-                self.modify_constant(target_node, constant, new_dfg)?;
-            }
-            // Load constant
-            OpType::LoadConstant(_) | OpType::OpaqueOp(_) | OpType::Tag(_) => {
+            OpType::Const(_) | OpType::LoadConstant(_) | OpType::OpaqueOp(_) | OpType::Tag(_) => {
                 self.add_node_no_modification(h, target_node, optype.clone(), new_dfg)?;
             }
 
@@ -1126,34 +1131,6 @@ impl<N: HugrNode> ModifierResolver<N> {
         Ok(())
     }
 
-    fn modify_constant(
-        &mut self,
-        n: N,
-        constant: &Const,
-        new_dfg: &mut impl Container,
-    ) -> Result<(), ModifierResolverErrors<N>> {
-        let output = new_dfg.add_child_node(constant.clone());
-        self.map_insert(Wire::new(n, 0).into(), Wire::new(output, 0).into())
-    }
-
-    /// Copy the dataflow operation to the new function.
-    /// These are the operations that are not modified by the modifier.
-    fn modify_dataflow_op(
-        &mut self,
-        h: &impl HugrMut<Node = N>,
-        n: N,
-        optype: &OpType,
-        new_dfg: &mut impl Container,
-    ) -> Result<(), ModifierResolverErrors<N>> {
-        let new_node = new_dfg.add_child_node(optype.clone());
-        let signature = h.signature(n).unwrap();
-        let inputs = signature.input.iter();
-        let outputs = signature.output.iter();
-        self.wire_node_inout(n, new_node, (inputs, outputs), (0, 0, 0))?;
-        self.wire_state_order(n, optype, new_node, optype)?;
-        Ok(())
-    }
-
     fn modify_extension_op(
         &mut self,
         h: &impl HugrMut<Node = N>,
@@ -1168,7 +1145,18 @@ impl<N: HugrNode> ModifierResolver<N> {
             ));
         }
 
-        if let Some(tket_op) = TketOp::from_optype(optype) {
+        let tket_op = TketOp::from_optype(optype);
+        let is_global_phase = tket_op.is_none() && GlobalPhase::from_optype(optype).is_some();
+        // If no modification needed, just add the node.
+        if self.control_num() == 0
+            && !self.modifiers().dagger
+            && (tket_op.is_some() || is_global_phase)
+        {
+            self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
+            return Ok(());
+        }
+
+        if let Some(tket_op) = tket_op {
             let is_state_order_target = optype.other_input_port().is_some_and(|port| {
                 optype.port_kind(port) == Some(EdgeKind::StateOrder)
                     && h.single_linked_output(op_node, port).is_some()
@@ -1177,7 +1165,7 @@ impl<N: HugrNode> ModifierResolver<N> {
                 let pv = this.modify_tket_op(op_node, tket_op, new_dfg, &mut vec![])?;
                 this.add_edge_from_pv(h, op_node, pv)
             })
-        } else if GlobalPhase::from_optype(optype).is_some() {
+        } else if is_global_phase {
             let inputs = self.modify_global_phase(op_node, true, new_dfg, &mut vec![])?;
             self.corresp_map().insert(
                 (op_node, IncomingPort::from(0)).into(),
@@ -1192,7 +1180,8 @@ impl<N: HugrNode> ModifierResolver<N> {
         {
             Ok(())
         } else if !self.signature_has_quantum_data(&signature) {
-            self.modify_dataflow_op(h, op_node, optype, new_dfg)
+            self.add_node_no_modification(h, op_node, optype.clone(), new_dfg)?;
+            Ok(())
         } else {
             // Some other Hugr extension operation.
             // Here, we do not know what is the modified version.
@@ -1248,7 +1237,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         }
 
         // Under dagger, reverse the tuple operation and all its ports.
-        let node = new_dfg.add_child_node(reversed);
+        let node = add_node_with_metadata(new_dfg, reversed, h.node_metadata_map(n));
         for port in h.all_node_ports(n) {
             self.map_insert(DirWire(n, port), DirWire::new(node, port).reverse())?;
         }
@@ -1295,8 +1284,23 @@ impl<N: HugrNode> ModifierResolver<N> {
             self.cfg_control_types(cfg.signature.output.clone()),
         );
         let mut new_cfg = CFGBuilder::new(signature)?;
-        let mut bb_map = HashMap::new();
 
+        // Preserve metadata on the rebuilt CFG and its automatically created exit block.
+        let old_exit = h
+            .children(cfg_node)
+            .find(|&node| h.get_optype(node).is_exit_block())
+            .unwrap();
+        for (old, new) in [
+            (cfg_node, new_cfg.container_node()),
+            (old_exit, new_cfg.exit_block().node()),
+        ] {
+            new_cfg
+                .hugr_mut()
+                .node_metadata_map_mut(new)
+                .clone_from(h.node_metadata_map(old));
+        }
+
+        let mut bb_map = HashMap::new();
         // Rebuild each basic block with modified body and adjusted block IO.
         for (i, old_bb) in children.iter().copied().enumerate() {
             let OpType::DataflowBlock(old_block) = h.get_optype(old_bb).clone() else {
@@ -1377,6 +1381,30 @@ impl<N: HugrNode> ModifierResolver<N> {
         }
 
         Ok(())
+    }
+}
+
+/// Add a child node and preserve the source operation's metadata.
+fn add_node_with_metadata(
+    builder: &mut impl Container,
+    op: impl Into<OpType>,
+    metadata: &NodeMetadataMap,
+) -> Node {
+    let node = builder.add_child_node(op);
+    if !metadata.is_empty() {
+        builder
+            .hugr_mut()
+            .node_metadata_map_mut(node)
+            .clone_from(metadata);
+    }
+    node
+}
+
+/// Copy all metadata when replacing a node in the same HUGR.
+fn copy_all_metadata<H: HugrMut>(h: &mut H, source: H::Node, replacement: H::Node) {
+    let metadata = h.node_metadata_map(source).clone();
+    if !metadata.is_empty() {
+        *h.node_metadata_map_mut(replacement) = metadata;
     }
 }
 
@@ -1845,6 +1873,84 @@ mod tests {
         h.set_entrypoint(main.node());
         assert_matches!(h.validate(), Ok(()));
         (h, foo_node)
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "bitvec 1.1.1 violates Miri Stacked Borrows checks.")]
+    fn preserves_metadata() {
+        use hugr_core::hugr::internal::HugrInternals;
+        use serde_json::json;
+
+        // Select corresponding nodes by their role, independently of their metadata.
+        fn metadata_nodes(h: &Hugr, function: Node) -> [Node; 8] {
+            let [input, output] = h.get_io(function).unwrap();
+            let dfg = h
+                .children(function)
+                .find(|&n| matches!(h.get_optype(n), OpType::DFG(_)))
+                .unwrap();
+            let [dfg_input, dfg_output] = h.get_io(dfg).unwrap();
+            let loader = h
+                .children(h.entrypoint())
+                .find(|&n| h.get_optype(n).is_load_function())
+                .unwrap();
+            let call = h
+                .children(h.entrypoint())
+                .find(|&n| h.get_optype(n).is_call_indirect())
+                .unwrap();
+            [
+                function, input, output, dfg, dfg_input, dfg_output, loader, call,
+            ]
+        }
+
+        let (mut h, identity) = modifier_test_hugr(
+            1,
+            1,
+            |module, _| {
+                let mut f = module
+                    .define_function("identity", Signature::new_endo([qb_t()]))
+                    .unwrap();
+                let [q] = f.input_wires_arr();
+                let body = f.dfg_builder_endo([(qb_t(), q)]).unwrap();
+                let [q] = body.input_wires_arr();
+                let body = body.finish_with_outputs([q]).unwrap();
+                *f.finish_with_outputs(body.outputs()).unwrap().handle()
+            },
+            false,
+        );
+        let expected = metadata_nodes(&h, identity)
+            .into_iter()
+            .enumerate()
+            .map(|(i, node)| {
+                h.set_metadata_any(node, "test.id", json!(i));
+                h.set_metadata_any(node, "test.payload", json!({"labels": ["a", "b"]}));
+                h.node_metadata_map(node).clone()
+            })
+            .collect_vec();
+
+        // These registrations must not be inherited by the generated function.
+        h.set_metadata::<metadata::DaggeredImplementation>(identity, "unused_dagger".into());
+        h.set_metadata::<metadata::ControlledImplementations>(identity, vec![]);
+        h.set_metadata::<metadata::CtrlDaggeredImplementations>(identity, vec![]);
+
+        // Adding a control invalidates the original one-qubit hint under either name.
+        h.set_metadata::<metadata::ExpectedQubitsHint>(identity, 1);
+        h.set_metadata_any(identity, "tket.hint.max_qubits", json!(1));
+
+        test_resolve(&mut h);
+
+        let identity =
+            dfg_modify::find_module_func_by_name(&h, "__modified__identity[C1]").unwrap();
+        for (node, metadata) in metadata_nodes(&h, identity).into_iter().zip(expected) {
+            let actual = h.node_metadata_map(node);
+            if matches!(h.get_optype(node), OpType::Input(_) | OpType::Output(_)) {
+                assert!(
+                    actual.is_empty(),
+                    "rebuilt I/O node {node:?} retained metadata"
+                );
+            } else {
+                assert_eq!(actual, &metadata);
+            }
+        }
     }
 
     #[test]

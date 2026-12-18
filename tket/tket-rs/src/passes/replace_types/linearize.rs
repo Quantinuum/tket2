@@ -5,8 +5,10 @@ use hugr_core::builder::{
     HugrBuilder, inout_sig,
 };
 use hugr_core::extension::{SignatureError, TypeDef};
+use hugr_core::hugr::linking::NameLinkingPolicy;
 use hugr_core::std_extensions::collections::array::array_type_def;
 use hugr_core::std_extensions::collections::borrow_array::borrow_array_type_def;
+use hugr_core::types::type_param::TypeParam;
 use hugr_core::types::{CustomType, Signature, Term, Type, TypeArg, TypeRow};
 use hugr_core::{
     HugrView, IncomingPort, Node, Wire,
@@ -143,7 +145,10 @@ impl Default for DelegatingLinearizer {
 /// handling collection types can use it to generate copy/discards of elements.
 // (Note, this is its own type just to give a bit of room for future expansion,
 // rather than passing a &DelegatingLinearizer directly)
-pub struct CallbackHandler<'a>(&'a DelegatingLinearizer);
+pub struct CallbackHandler<'a> {
+    linearizer: &'a DelegatingLinearizer,
+    pub(super) params: &'a [TypeParam],
+}
 
 #[derive(Clone, Debug, thiserror::Error, PartialEq)]
 #[expect(missing_docs)]
@@ -183,6 +188,13 @@ pub enum LinearizeError {
 }
 
 impl DelegatingLinearizer {
+    pub(super) fn with_params<'a>(&'a self, params: &'a [TypeParam]) -> CallbackHandler<'a> {
+        CallbackHandler {
+            linearizer: self,
+            params,
+        }
+    }
+
     /// Makes a new instance. Unlike [`Self::default`], this does not understand
     /// any extension types, even those in the prelude.
     #[must_use]
@@ -269,6 +281,18 @@ impl Linearizer for DelegatingLinearizer {
         typ: &Type,
         num_outports: usize,
     ) -> Result<NodeTemplate, LinearizeError> {
+        self.with_params(&[]).copy_discard_op(typ, num_outports)
+    }
+}
+
+impl Linearizer for CallbackHandler<'_> {
+    fn copy_discard_op(
+        &self,
+        typ: &Type,
+        num_outports: usize,
+    ) -> Result<NodeTemplate, LinearizeError> {
+        let build_error =
+            |err| LinearizeError::NestedTemplateError(Box::new(typ.clone()), Box::new(err));
         if typ.copyable() {
             return Err(LinearizeError::CopyableType(Box::new(typ.clone())));
         }
@@ -287,6 +311,8 @@ impl Linearizer for DelegatingLinearizer {
                     vec![sum_type.clone().into(); num_outports],
                 )
                 .unwrap();
+                super::bind_template_params(&mut cb, self.params);
+                let mut policy = None;
                 for (tag, variant) in variants.iter().enumerate() {
                     let mut case_b = cb.case_builder(tag).unwrap();
                     let mut elems_for_copy = vec![vec![]; num_outports];
@@ -294,9 +320,20 @@ impl Linearizer for DelegatingLinearizer {
                         let inp_copies = if ty.copyable() {
                             std::iter::repeat_n(inp, num_outports).collect::<Vec<_>>()
                         } else {
-                            self.copy_discard_op(ty, num_outports)?
+                            let recipe = self.copy_discard_op(ty, num_outports)?;
+                            if let Some(next) = recipe.linking_policy() {
+                                // The outer template has one linking policy. Where recipes
+                                // disagree, let the linker report conflicting definitions.
+                                policy = Some(match policy {
+                                    Some(ref prior) if prior != &next => {
+                                        NameLinkingPolicy::default()
+                                    }
+                                    _ => next,
+                                });
+                            }
+                            recipe
                                 .add(&mut case_b, [inp])
-                                .unwrap()
+                                .map_err(build_error)?
                                 .outputs()
                                 .collect()
                         };
@@ -318,39 +355,42 @@ impl Linearizer for DelegatingLinearizer {
                         .collect::<Vec<_>>(); // must collect to end borrow of `case_b` by closure
                     case_b.finish_with_outputs(outputs).unwrap();
                 }
-                Ok(NodeTemplate::CompoundOp(Box::new(
-                    cb.finish_hugr().unwrap(),
-                )))
+                // A variant's copy/discard recipe can reference module-level functions.
+                Ok(NodeTemplate::from_region(
+                    cb.finish_hugr().map_err(|e| build_error(e.into()))?,
+                    policy,
+                ))
             }
             Term::ExtensionType(cty) => {
-                if let Some((copy, discard)) = self.copy_discard.get(cty) {
-                    Ok(if num_outports == 0 {
-                        discard.clone()
-                    } else {
-                        let mut dfb = DFGBuilder::new(inout_sig(
-                            [typ.clone()],
-                            vec![typ.clone(); num_outports],
-                        ))
-                        .unwrap();
-                        let [mut src] = dfb.input_wires_arr();
-                        let mut outputs = vec![];
-                        for _ in 0..num_outports - 1 {
-                            let [out0, out1] =
-                                copy.clone().add(&mut dfb, [src]).unwrap().outputs_arr();
-                            outputs.push(out0);
-                            src = out1;
-                        }
-                        outputs.push(src);
-                        NodeTemplate::CompoundOp(Box::new(
-                            dfb.finish_hugr_with_outputs(outputs).unwrap(),
-                        ))
-                    })
+                if let Some((copy, discard)) = self.linearizer.copy_discard.get(cty) {
+                    if num_outports == 0 {
+                        return Ok(discard.clone());
+                    }
+                    let mut dfb =
+                        DFGBuilder::new(inout_sig([typ.clone()], vec![typ.clone(); num_outports]))
+                            .unwrap();
+                    super::bind_template_params(&mut dfb, self.params);
+                    let [mut src] = dfb.input_wires_arr();
+                    let mut outputs = vec![];
+                    for _ in 0..num_outports - 1 {
+                        let [out0, out1] = copy
+                            .clone()
+                            .add(&mut dfb, [src])
+                            .map_err(build_error)?
+                            .outputs_arr();
+                        outputs.push(out0);
+                        src = out1;
+                    }
+                    outputs.push(src);
+                    let graph = dfb.finish_hugr_with_outputs(outputs).map_err(build_error)?;
+                    Ok(NodeTemplate::from_region(graph, copy.linking_policy()))
                 } else {
                     let copy_discard_fn = self
+                        .linearizer
                         .copy_discard_parametric
                         .get(&cty.into())
                         .ok_or_else(|| LinearizeError::NeedCopyDiscard(Box::new(typ.clone())))?;
-                    let tmpl = copy_discard_fn(cty.args(), num_outports, &CallbackHandler(self))?;
+                    let tmpl = copy_discard_fn(cty.args(), num_outports, self)?;
                     check_sig(&tmpl, typ, num_outports)?;
                     Ok(tmpl)
                 }
@@ -358,16 +398,6 @@ impl Linearizer for DelegatingLinearizer {
             Term::FunctionType(_) => panic!("Ruled out above as copyable"),
             _ => Err(LinearizeError::UnsupportedType(Box::new(typ.clone()))),
         }
-    }
-}
-
-impl Linearizer for CallbackHandler<'_> {
-    fn copy_discard_op(
-        &self,
-        typ: &Type,
-        num_outports: usize,
-    ) -> Result<NodeTemplate, LinearizeError> {
-        self.0.copy_discard_op(typ, num_outports)
     }
 }
 
