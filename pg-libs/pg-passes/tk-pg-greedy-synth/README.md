@@ -25,6 +25,8 @@ The pass can output:
 7. Black boxes, which are preserved
 
 `ParallelMode` controls whether Rayon evaluates candidate costs in parallel.
+`CostHeuristicConfig` selects the candidate scoring and selection heuristic,
+with exponential weighting as the default and lexicographic ranking as an option.
 
 See [ARCHITECTURE.md](https://github.com/Quantinuum/tket2/blob/main/pg-libs/pg-passes/tk-pg-greedy-synth/ARCHITECTURE.md) for an overview of the internal design.
 See [TUNING.md](https://github.com/Quantinuum/tket2/blob/main/pg-libs/pg-passes/tk-pg-greedy-synth/TUNING.md) for internal tuning constants.

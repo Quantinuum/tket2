@@ -60,7 +60,7 @@ pub mod passes {
     #[doc(inline)]
     pub use tk_pg_core::PGPass;
     #[doc(inline)]
-    pub use tk_pg_greedy_synth::{GreedySynthPass, ParallelMode};
+    pub use tk_pg_greedy_synth::{CostHeuristicConfig, GreedySynthPass, ParallelMode};
     #[doc(inline)]
     pub use tk_pg_optimize::{GroupCommutingOpsPass, RotationMergingPass};
     #[doc(inline)]

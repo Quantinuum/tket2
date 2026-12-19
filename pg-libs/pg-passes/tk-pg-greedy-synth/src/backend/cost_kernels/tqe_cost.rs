@@ -3,8 +3,10 @@
 use std::ops::{BitAnd, BitOr, BitXor, Not, Shr};
 
 #[cfg(feature = "unstable_simd")]
-use super::SimdBackend;
-use super::{CostKernel, ScalarBackend};
+use crate::backend::SimdBackend;
+#[cfg(feature = "unstable_simd")]
+use crate::backend::simd_utils::dispatch_simd_tail;
+use crate::backend::{CostKernel, ScalarBackend};
 #[cfg(feature = "unstable_simd")]
 use std::simd::{Simd, num::SimdUint};
 
@@ -237,8 +239,8 @@ fn pair_cost_masks(
     }
 }
 
-/// Computes the total unweighted cost change for paired strings.
-fn unweighted_pair_cost(
+/// Counts unweighted cost increases and decreases for paired strings.
+fn unweighted_pair_counts(
     zb_q0: &[u64],
     xb_q0: &[u64],
     zb_q1: &[u64],
@@ -247,7 +249,7 @@ fn unweighted_pair_cost(
     gate_x_q0: u64,
     gate_z_q1: u64,
     gate_x_q1: u64,
-) -> i64 {
+) -> (i64, i64) {
     let mut increases = 0;
     let mut decreases = 0;
 
@@ -268,7 +270,7 @@ fn unweighted_pair_cost(
         decreases += decrease.count_ones() as i64;
     }
 
-    increases - decreases
+    (increases, decreases)
 }
 
 /// Computes single string cost masks for one SIMD chunk.
@@ -333,9 +335,9 @@ fn pair_cost_chunk<const N: usize>(
     (decrease & mask).copy_to_slice(decreases);
 }
 
-/// Computes the unweighted cost change for paired strings in one SIMD chunk.
+/// Counts unweighted cost increases and decreases in one SIMD chunk.
 #[cfg(feature = "unstable_simd")]
-fn unweighted_pair_cost_chunk<const N: usize>(
+fn unweighted_pair_counts_chunk<const N: usize>(
     zb_q0: &[u64],
     xb_q0: &[u64],
     zb_q1: &[u64],
@@ -344,7 +346,7 @@ fn unweighted_pair_cost_chunk<const N: usize>(
     gate_x_q0: u64,
     gate_z_q1: u64,
     gate_x_q1: u64,
-) -> i64 {
+) -> (i64, i64) {
     let (increase, decrease) = pair_cost_changes(
         Simd::<u64, N>::from_slice(zb_q0),
         Simd::<u64, N>::from_slice(xb_q0),
@@ -357,7 +359,10 @@ fn unweighted_pair_cost_chunk<const N: usize>(
         Simd::splat(LEFT_STRING_MASK),
         Simd::splat(RIGHT_STRING_MASK),
     );
-    increase.count_ones().reduce_sum() as i64 - decrease.count_ones().reduce_sum() as i64
+    (
+        increase.count_ones().reduce_sum() as i64,
+        decrease.count_ones().reduce_sum() as i64,
+    )
 }
 
 /// Computes single string cost masks across all SIMD chunks.
@@ -470,10 +475,9 @@ fn pair_cost_masks_simd(
     }
 }
 
-/// Computes the total unweighted cost change for paired strings across all
-/// SIMD chunks.
+/// Counts unweighted cost increases and decreases across all SIMD chunks.
 #[cfg(feature = "unstable_simd")]
-fn unweighted_pair_cost_simd(
+fn unweighted_pair_counts_simd(
     zb_q0: &[u64],
     xb_q0: &[u64],
     zb_q1: &[u64],
@@ -482,13 +486,14 @@ fn unweighted_pair_cost_simd(
     gate_x_q0: u64,
     gate_z_q1: u64,
     gate_x_q1: u64,
-) -> i64 {
+) -> (i64, i64) {
     let complete_chunks = zb_q0.len() / SIMD_LANES;
-    let mut cost = 0;
+    let mut increases = 0;
+    let mut decreases = 0;
     for chunk in 0..complete_chunks {
         let start = chunk * SIMD_LANES;
         let end = start + SIMD_LANES;
-        cost += unweighted_pair_cost_chunk::<SIMD_LANES>(
+        let counts = unweighted_pair_counts_chunk::<SIMD_LANES>(
             &zb_q0[start..end],
             &xb_q0[start..end],
             &zb_q1[start..end],
@@ -498,13 +503,15 @@ fn unweighted_pair_cost_simd(
             gate_z_q1,
             gate_x_q1,
         );
+        increases += counts.0;
+        decreases += counts.1;
     }
     let base = complete_chunks * SIMD_LANES;
     let remainder = zb_q0.len() - base;
     if remainder != 0 {
-        cost += dispatch_simd_tail!(
+        let counts = dispatch_simd_tail!(
             remainder,
-            unweighted_pair_cost_chunk(
+            unweighted_pair_counts_chunk(
                 &zb_q0[base..],
                 &xb_q0[base..],
                 &zb_q1[base..],
@@ -515,8 +522,10 @@ fn unweighted_pair_cost_simd(
                 gate_x_q1,
             )
         );
+        increases += counts.0;
+        decreases += counts.1;
     }
-    cost
+    (increases, decreases)
 }
 
 impl CostKernel for ScalarBackend {
@@ -560,7 +569,7 @@ impl CostKernel for ScalarBackend {
         )
     }
 
-    fn unweighted_pair_cost(
+    fn unweighted_pair_counts(
         &self,
         zb_q0: &[u64],
         xb_q0: &[u64],
@@ -570,8 +579,8 @@ impl CostKernel for ScalarBackend {
         gate_x_q0: u64,
         gate_z_q1: u64,
         gate_x_q1: u64,
-    ) -> i64 {
-        unweighted_pair_cost(
+    ) -> (i64, i64) {
+        unweighted_pair_counts(
             zb_q0, xb_q0, zb_q1, xb_q1, gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1,
         )
     }
@@ -619,7 +628,7 @@ impl CostKernel for SimdBackend {
         )
     }
 
-    fn unweighted_pair_cost(
+    fn unweighted_pair_counts(
         &self,
         zb_q0: &[u64],
         xb_q0: &[u64],
@@ -629,8 +638,8 @@ impl CostKernel for SimdBackend {
         gate_x_q0: u64,
         gate_z_q1: u64,
         gate_x_q1: u64,
-    ) -> i64 {
-        unweighted_pair_cost_simd(
+    ) -> (i64, i64) {
+        unweighted_pair_counts_simd(
             zb_q0, xb_q0, zb_q1, xb_q1, gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1,
         )
     }

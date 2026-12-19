@@ -10,7 +10,11 @@ use tk_pg_bitpacked::{I_U8, X_U8, Y_U8, Z_U8, bits_to_u8_pauli};
 use tk_pg_core::{GateData, GateType, Op};
 use tk_pg_qm_tableau::Tableau;
 
+mod gate_pool;
 mod tables;
+
+pub(crate) use gate_pool::GateCandidate;
+use gate_pool::GatePool;
 
 use tables::{
     TYPE_A, TYPE_E, TYPE_I, TYPE_L, TYPE_R, aa_tqes, pair_reduction, pair_type,
@@ -411,7 +415,8 @@ impl FrontierOp {
 }
 
 /// Mutable reduction state for the current operation set.
-pub(crate) struct Frontier {
+pub(crate) struct Frontier<T> {
+    pool: GatePool<T>,
     single_paulis: Vec<Vec<PauliU8>>,
     single_sign_bits: Vec<bool>,
     pair_paulis: Vec<Vec<PauliU8>>,
@@ -423,10 +428,14 @@ pub(crate) struct Frontier {
     minimum_cost: Option<usize>,
 }
 
-impl Frontier {
+impl<T> Frontier<T>
+where
+    T: Clone + PartialOrd + Send + Sync + 'static,
+{
     /// Creates an empty frontier for the given number of qubits.
     pub(crate) fn new(n_qubits: usize) -> Self {
         Self {
+            pool: GatePool::new(n_qubits),
             single_paulis: vec![Vec::new(); n_qubits],
             single_sign_bits: Vec::new(),
             pair_paulis: vec![Vec::new(); n_qubits],
@@ -509,6 +518,7 @@ impl Frontier {
     /// reduction cost.
     pub(crate) fn rebuild(&mut self, slice: &PackedPGSlice) {
         assert!(self.is_empty(), "frontier still contains active operations");
+        self.pool.clear();
         assert_eq!(self.single_paulis.len(), self.pair_paulis.len());
         self.single_sign_bits.clear();
         self.pair_sign_bits.clear();
@@ -692,8 +702,27 @@ impl Frontier {
             .collect()
     }
 
+    /// Stores a scored candidate for this frontier, including its current versions.
+    pub(crate) fn insert_candidate(
+        &self,
+        gate: FrontierReductionGate,
+        cost: T,
+        stop: Option<SliceIndex>,
+    ) {
+        self.pool.insert(gate, cost, stop);
+    }
+
+    /// Yields valid candidates in cost order and removes visited invalid entries on drop.
+    pub(crate) fn candidates(&self) -> impl Iterator<Item = GateCandidate<T>> + '_ {
+        self.pool.candidates(|index| self.is_least_cost(index))
+    }
+
+    pub(crate) fn remove_candidate(&self, candidate: &GateCandidate<T>) {
+        self.pool.remove(candidate);
+    }
+
     /// Returns true if an operation is in the lowest nonzero cost bucket.
-    pub(crate) fn is_least_cost(&self, index: FrontierIndex) -> bool {
+    fn is_least_cost(&self, index: FrontierIndex) -> bool {
         self.minimum_cost
             .is_some_and(|cost| self.cost_buckets[cost].contains(&index))
     }
@@ -752,6 +781,7 @@ impl Frontier {
             );
         }
         self.minimum_cost = self.next_minimum_cost();
+        self.pool.invalidate(tqe);
     }
 
     /// Removes and lowers all ordinary operations with zero cost.
@@ -806,6 +836,9 @@ impl Frontier {
             emissions.push(FrontierEmission { slice_index, ops });
         }
         self.cost_buckets[0].clear();
+        if self.is_empty() {
+            self.pool.clear();
+        }
         emissions
     }
 
@@ -834,6 +867,9 @@ impl Frontier {
             self.remaining_pair_ops.swap_remove(&frontier_index);
         }
         self.cost_buckets[0].clear();
+        if self.is_empty() {
+            self.pool.clear();
+        }
         reduced
     }
 

@@ -16,7 +16,7 @@ fn assert_weighted_delta(
     decreases: &[u64],
     expected: f64,
 ) {
-    strategy.prepare(slice);
+    strategy.prepare(slice, 0.5);
 
     let tolerance = 1e-12 * (1.0 + expected.abs());
     let actual = strategy.weighted_delta(increases, decreases);
@@ -33,13 +33,13 @@ fn assert_weighted_sum_cases(mut strategy: impl WeightedSumStrategy) {
     slice.push_op(&rotation(Pauli::Z), &backend);
 
     // Bits 0 and 63 belong to the first set. Bit 65 belongs to the second set
-    // and therefore has weight ALPHA. Bit 1 is subtracted once.
+    // and therefore has weight 0.5. Bit 1 is subtracted once.
     assert_weighted_delta(
         &mut strategy,
         &slice,
         &[1 | (1 << 63), 1 << 1],
         &[1 << 1, 0],
-        1.0 + super::super::ALPHA,
+        1.5,
     );
 
     // A shorter mask stops within the first word.

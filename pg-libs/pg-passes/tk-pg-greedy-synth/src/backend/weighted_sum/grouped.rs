@@ -16,8 +16,8 @@ pub(crate) struct GroupedWeightedSum {
 
 impl WeightedSumStrategy for GroupedWeightedSum {
     /// Stores contiguous equal weight ranges, discounting each later commuting
-    /// set by `ALPHA`.
-    fn prepare(&mut self, slice: &PackedPGSlice) {
+    /// set by `set_discount`.
+    fn prepare(&mut self, slice: &PackedPGSlice, set_discount: f64) {
         assert!(!slice.is_empty(), "cannot build weights for empty slice");
 
         self.weight_runs.clear();
@@ -42,7 +42,7 @@ impl WeightedSumStrategy for GroupedWeightedSum {
                     });
                 }
             }
-            current_weight *= super::super::ALPHA;
+            current_weight *= set_discount;
         }
     }
 

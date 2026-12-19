@@ -13,7 +13,7 @@ use crate::packed_pg_slice::PackedPGSlice;
 pub(crate) trait WeightedSumStrategy: Sync {
     /// Rebuilds weights for the current visible slice layout, which is rebased
     /// whenever the front set changes.
-    fn prepare(&mut self, slice: &PackedPGSlice);
+    fn prepare(&mut self, slice: &PackedPGSlice, set_discount: f64);
 
     /// Computes weighted increases minus weighted decreases from cost masks.
     fn weighted_delta(&self, increases: &[u64], decreases: &[u64]) -> f64;

@@ -1,6 +1,7 @@
 //! Storage for Pauli graph operations in packed bit form.
 
-use crate::tqe::{PauliU8, TQE, TQEType};
+use crate::backend::PackedBackend;
+use crate::tqe::{PauliU8, TQE};
 use crate::utils::get_two_mut;
 use std::collections::HashSet;
 use tk_pg_bitpacked::{apply_u8_tqe, bits_to_u8_pauli, paulis_to_u64s, u64s_to_paulis};
@@ -8,31 +9,6 @@ use tk_pg_core::{
     BlackBoxData, ConditionalBoxData, MeasureData, Op, Pauli, ResetData, RotationData,
 };
 use tk_pg_qm_tableau::Tableau;
-
-pub(crate) trait PackedBackend {
-    fn apply_tableau_to_pauli(
-        &self,
-        tableau: &Tableau,
-        z_bits: &[u64],
-        x_bits: &[u64],
-    ) -> (Vec<u64>, Vec<u64>, bool);
-    fn invert_tableau(&self, tableau: &Tableau) -> Tableau;
-    fn compose_tableau(&self, lhs: &mut Tableau, rhs: &Tableau);
-    fn apply_tqe_all(
-        &self,
-        zb_q0: &mut [u64],
-        xb_q0: &mut [u64],
-        zb_q1: &mut [u64],
-        xb_q1: &mut [u64],
-        sign_bits: &mut [u64],
-        gate_type: TQEType,
-    );
-    fn apply_tqe_to_tableau(&self, tableau: &mut Tableau, tqe: TQE) {
-        let (zb_q0, zb_q1, xb_q0, xb_q1, sign_bits) =
-            tableau.split_qubit_slices_mut(tqe.q0, tqe.q1);
-        self.apply_tqe_all(zb_q0, xb_q0, zb_q1, xb_q1, sign_bits, tqe.gate_type);
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum SlicePosition {
