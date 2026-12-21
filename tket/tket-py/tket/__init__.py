@@ -29,4 +29,4 @@ __all__ = [
 
 
 # Updated by the release-please workflow.
-__version__ = "0.15.18"  # x-release-please-version
+__version__ = "0.15.19"  # x-release-please-version
