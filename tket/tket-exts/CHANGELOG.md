@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.5](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.4...tket-exts-v0.14.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* Provide signatures for polymorphic extension ops upon instantiation ([#2222](https://github.com/Quantinuum/tket2/issues/2222)) ([a315816](https://github.com/Quantinuum/tket2/commit/a31581616c2b160ec9385035fdfc6cb7522077eb))
+
 ## [0.14.4](https://github.com/Quantinuum/tket2/compare/tket-exts-v0.14.3...tket-exts-v0.14.4) (2026-12-04)
 
 ### Features
