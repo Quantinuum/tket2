@@ -11,15 +11,16 @@ _check_nextest_installed:
 
 # Compile the wheels for the python package.
 build:
-    cd tket/tket-py && uv run maturin build --release
+    cd tket/tket-py && uv run --project ../.. --only-group dev maturin build --release
 
 # Run tket's Rust and Python tests.
 test: test-rust test-docs test-python
-# Run tket Rust tests; QIS tests run without the Python extension feature.
+
+# Run the tket and QIS Rust tests.
 [positional-arguments]
 test-rust *TEST_ARGS: _check_nextest_installed
-    uv run cargo nextest r --workspace --exclude 'tk-pg-*' --exclude tket-py --exclude selene-hugr-qis-compiler --all-features "$@"
-    uv run cargo nextest r -p selene-hugr-qis-compiler "$@"
+    uv run --only-group dev cargo nextest r --workspace --exclude 'tk-pg-*' --exclude tket-py --exclude selene-hugr-qis-compiler --all-features "$@"
+    uv run --only-group dev cargo nextest r -p selene-hugr-qis-compiler "$@"
 
 # Run tket's Rust documentation examples.
 test-docs:
