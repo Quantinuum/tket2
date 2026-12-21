@@ -2107,8 +2107,8 @@ mod test {
             assert_eq!(node, custom.node());
             assert_eq!(optype, custom_optype);
             assert!(msg.starts_with(
-                "Custom controlled implementation `custom` must place a trailing borrow_array of \
-                 1 control qubits"
+                "Custom controlled implementation `custom` must place a borrow_array of 1 control \
+                 qubits after the ordinary inputs and outputs"
             ));
         });
     }
