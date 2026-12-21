@@ -92,7 +92,7 @@
 //! For a positive count, a `TailLoop` runs the body that many times, feeding INOUT
 //! outputs into the next iteration and reusing trailing input-only parameters.
 //! When Power is combined with other modifiers, Control and Dagger modify the repeated body,
-//! while nested modifier chains resolve their powers independently.Generated loops carry
+//! while nested modifier chains resolve their powers independently. Generated loops carry
 //! `tket.power_loop` metadata so later rewrites preserve the forward counter and classical
 //! loop-carried values.
 //!
@@ -114,6 +114,7 @@
 //!   rewrites. Their reversal under dagger has not yet been implemented, thus we simply ignore them.
 //! - User defined extension ops: There is no way to infer modified unknown extension ops
 //!   that operate on quantum data. We currently raise an error if one is found.
+// NICOLA: TODO: Mention custom implementations in the docs
 use fxhash::FxHashSet;
 use hugr::builder::BuildError;
 use hugr_core::hugr::internal::HugrMutInternals;
