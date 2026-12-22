@@ -4,7 +4,7 @@ use rand::{SeedableRng, rngs::StdRng};
 use std::collections::HashSet;
 use tk_pg_core::{Op, Pauli, ResetData, RotationData};
 
-fn mixed_frontier() -> Frontier {
+fn mixed_frontier() -> Frontier<f64> {
     let backend = ScalarBackend;
     let mut slice = PackedPGSlice::new(4);
     slice.push_op(

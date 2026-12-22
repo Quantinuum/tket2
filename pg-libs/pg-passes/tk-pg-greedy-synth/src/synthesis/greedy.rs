@@ -1,11 +1,10 @@
-use super::ParallelMode;
-use crate::backend::{
-    CostKernel, ExpandedSparseWeightedSum, GreedyCostBackend, GroupedWeightedSum, ScalarBackend,
-    WeightedSumStrategy,
-};
+use super::{CostHeuristicConfig, ParallelMode};
 #[cfg(feature = "unstable_simd")]
 use crate::backend::{ExpandedSimdWeightedSum, SimdBackend};
-use crate::packed_pg_slice::PackedBackend;
+use crate::backend::{
+    ExpandedSparseWeightedSum, GroupedWeightedSum, LexicographicCosting, ScalarBackend,
+    WeightedCosting,
+};
 use crate::reducer::Reducer;
 use std::cmp::max;
 use tk_pg_core::{Op, PGPass, PauliGraph};
@@ -24,6 +23,7 @@ struct GreedySynthConfig {
     enable_progress: bool,
     seed: u64,
     parallel_mode: ParallelMode,
+    cost_heuristic: CostHeuristicConfig,
 }
 
 impl Default for GreedySynthConfig {
@@ -35,6 +35,7 @@ impl Default for GreedySynthConfig {
             enable_progress: false,
             seed: 0,
             parallel_mode: ParallelMode::Auto,
+            cost_heuristic: CostHeuristicConfig::default(),
         }
     }
 }
@@ -78,23 +79,8 @@ fn resolve_sizes(
     (window_size, pool_size, top_up_size)
 }
 
-/// Transforms a Pauli graph using the specified backend, the default weighted
-/// sum strategy and the given synthesis configuration.
-///
-/// Grouped weighting replaces expanded weighting when nonempty rotation sets
-/// contain an average of at least 64 rotations. This inherited tuning heuristic
-/// should only change with representative benchmarks and an output quality
-/// comparison.
-fn transform_with_backend<P, W>(
-    pg: &PauliGraph,
-    config: GreedySynthConfig,
-    packed_backend: P,
-    expanded_weighted_sum: W,
-) -> PauliGraph
-where
-    P: PackedBackend + CostKernel + Copy + Sync,
-    W: WeightedSumStrategy,
-{
+/// Validates synthesis sizes and the zero-qubit input constraint.
+fn validate_input(pg: &PauliGraph, config: GreedySynthConfig) {
     assert!(
         config.window_size.is_none_or(|size| size > 0),
         "window size must be positive"
@@ -107,46 +93,8 @@ where
         config.top_up_size.is_none_or(|size| size > 0),
         "top-up size must be positive"
     );
-    if pg.get_n_qubits() == 0 {
-        if !pg.get_ops().is_empty() {
-            panic!("GreedySynthPass expects a graph with 0 qubits to have no operations.");
-        }
-        return PauliGraph::new(0);
-    }
-    if pg.get_ops().is_empty() {
-        return PauliGraph::new(pg.get_n_qubits());
-    }
-
-    let (window_size, pool_size, top_up_size) = resolve_sizes(
-        pg.get_n_qubits(),
-        config.window_size,
-        config.pool_size,
-        config.top_up_size,
-    );
-    if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
-        Reducer::new(
-            packed_backend,
-            GreedyCostBackend::new(packed_backend, GroupedWeightedSum::default()),
-            window_size,
-            pool_size,
-            top_up_size,
-            config.seed,
-            config.parallel_mode,
-            config.enable_progress,
-        )
-        .reduce(pg)
-    } else {
-        Reducer::new(
-            packed_backend,
-            GreedyCostBackend::new(packed_backend, expanded_weighted_sum),
-            window_size,
-            pool_size,
-            top_up_size,
-            config.seed,
-            config.parallel_mode,
-            config.enable_progress,
-        )
-        .reduce(pg)
+    if pg.get_n_qubits() == 0 && !pg.get_ops().is_empty() {
+        panic!("GreedySynthPass expects a graph with 0 qubits to have no operations.");
     }
 }
 
@@ -210,6 +158,14 @@ macro_rules! impl_pass_configuration {
                 self.config.parallel_mode = mode;
                 self
             }
+
+            /// Sets the cost heuristic for candidate weighting and selection.
+            ///
+            /// The default is [`CostHeuristicConfig::default`].
+            pub fn with_cost_heuristic(mut self, heuristic: CostHeuristicConfig) -> Self {
+                self.config.cost_heuristic = heuristic;
+                self
+            }
         }
 
         impl Default for $pass {
@@ -237,12 +193,74 @@ impl_pass_configuration!(
 
 impl PGPass for GreedySynthPass {
     fn transform(&self, pg: &PauliGraph) -> PauliGraph {
-        transform_with_backend(
-            pg,
-            self.config,
-            ScalarBackend,
-            ExpandedSparseWeightedSum::default(),
-        )
+        let config = self.config;
+        validate_input(pg, config);
+        if pg.get_ops().is_empty() {
+            return PauliGraph::new(pg.get_n_qubits());
+        }
+        let (window_size, pool_size, top_up_size) = resolve_sizes(
+            pg.get_n_qubits(),
+            config.window_size,
+            config.pool_size,
+            config.top_up_size,
+        );
+        match config.cost_heuristic {
+            CostHeuristicConfig::Lexicographic => Reducer::new(
+                ScalarBackend,
+                LexicographicCosting::new(ScalarBackend),
+                window_size,
+                pool_size,
+                top_up_size,
+                config.seed,
+                config.parallel_mode,
+                config.enable_progress,
+            )
+            .reduce(pg),
+            CostHeuristicConfig::ExponentialWeightedSum {
+                set_discount,
+                depth_weight,
+                max_selection_candidates,
+            } => {
+                // Preserve the existing grouped versus expanded strategy threshold.
+                if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
+                    Reducer::new(
+                        ScalarBackend,
+                        WeightedCosting::new(
+                            ScalarBackend,
+                            GroupedWeightedSum::default(),
+                            set_discount,
+                            depth_weight,
+                            max_selection_candidates,
+                        ),
+                        window_size,
+                        pool_size,
+                        top_up_size,
+                        config.seed,
+                        config.parallel_mode,
+                        config.enable_progress,
+                    )
+                    .reduce(pg)
+                } else {
+                    Reducer::new(
+                        ScalarBackend,
+                        WeightedCosting::new(
+                            ScalarBackend,
+                            ExpandedSparseWeightedSum::default(),
+                            set_discount,
+                            depth_weight,
+                            max_selection_candidates,
+                        ),
+                        window_size,
+                        pool_size,
+                        top_up_size,
+                        config.seed,
+                        config.parallel_mode,
+                        config.enable_progress,
+                    )
+                    .reduce(pg)
+                }
+            }
+        }
     }
 }
 
@@ -261,11 +279,73 @@ impl_pass_configuration!(
 #[cfg(feature = "unstable_simd")]
 impl PGPass for GreedySynthSimdPass {
     fn transform(&self, pg: &PauliGraph) -> PauliGraph {
-        transform_with_backend(
-            pg,
-            self.config,
-            SimdBackend,
-            ExpandedSimdWeightedSum::default(),
-        )
+        let config = self.config;
+        validate_input(pg, config);
+        if pg.get_ops().is_empty() {
+            return PauliGraph::new(pg.get_n_qubits());
+        }
+        let (window_size, pool_size, top_up_size) = resolve_sizes(
+            pg.get_n_qubits(),
+            config.window_size,
+            config.pool_size,
+            config.top_up_size,
+        );
+        match config.cost_heuristic {
+            CostHeuristicConfig::Lexicographic => Reducer::new(
+                SimdBackend,
+                LexicographicCosting::new(SimdBackend),
+                window_size,
+                pool_size,
+                top_up_size,
+                config.seed,
+                config.parallel_mode,
+                config.enable_progress,
+            )
+            .reduce(pg),
+            CostHeuristicConfig::ExponentialWeightedSum {
+                set_discount,
+                depth_weight,
+                max_selection_candidates,
+            } => {
+                // Preserve the existing grouped versus expanded strategy threshold.
+                if average_ops_per_set(pg) >= GROUPED_WEIGHTED_SUM_MIN_OPS_PER_SET {
+                    Reducer::new(
+                        SimdBackend,
+                        WeightedCosting::new(
+                            SimdBackend,
+                            GroupedWeightedSum::default(),
+                            set_discount,
+                            depth_weight,
+                            max_selection_candidates,
+                        ),
+                        window_size,
+                        pool_size,
+                        top_up_size,
+                        config.seed,
+                        config.parallel_mode,
+                        config.enable_progress,
+                    )
+                    .reduce(pg)
+                } else {
+                    Reducer::new(
+                        SimdBackend,
+                        WeightedCosting::new(
+                            SimdBackend,
+                            ExpandedSimdWeightedSum::default(),
+                            set_discount,
+                            depth_weight,
+                            max_selection_candidates,
+                        ),
+                        window_size,
+                        pool_size,
+                        top_up_size,
+                        config.seed,
+                        config.parallel_mode,
+                        config.enable_progress,
+                    )
+                    .reduce(pg)
+                }
+            }
+        }
     }
 }

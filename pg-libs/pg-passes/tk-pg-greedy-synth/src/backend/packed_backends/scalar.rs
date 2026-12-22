@@ -1,4 +1,4 @@
-use crate::packed_pg_slice::PackedBackend;
+use crate::backend::PackedBackend;
 use crate::tqe::TQEType;
 use tk_pg_bitpacked::apply_u8_tqe_slice;
 use tk_pg_qm_tableau::Tableau;

@@ -1,6 +1,6 @@
 #[cfg(feature = "unstable_simd")]
-use super::SimdBackend;
-use super::{CostKernel, ScalarBackend};
+use crate::backend::SimdBackend;
+use crate::backend::{CostKernel, ScalarBackend};
 use crate::tqe::TQEType;
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rstest::rstest;
@@ -186,19 +186,30 @@ fn assert_pair_cost_masks(backend: &impl CostKernel, gate: TQEType) {
 fn assert_unweighted_pair_cost(backend: &impl CostKernel, gate: TQEType) {
     let original = random_pauli_slice();
     let transformed = transformed_slice(&original, gate);
-    let expected = (0..N_COLUMNS)
+    let (expected_increases, expected_decreases) = (0..N_COLUMNS)
         .step_by(2)
         .map(|index| pair_cost_difference(&original, &transformed, index))
-        .sum::<i64>();
+        .fold((0, 0), |(increases, decreases), change| {
+            (
+                increases + i64::from(change > 0),
+                decreases + i64::from(change < 0),
+            )
+        });
     let (zb_q0, xb_q0) = paulis_to_u64s(&original[0]);
     let (zb_q1, xb_q1) = paulis_to_u64s(&original[1]);
     let (gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1) = u8_tqe_to_u64(gate);
 
     assert_eq!(
+        backend.unweighted_pair_counts(
+            &zb_q0, &xb_q0, &zb_q1, &xb_q1, gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1,
+        ),
+        (expected_increases, expected_decreases)
+    );
+    assert_eq!(
         backend.unweighted_pair_cost(
             &zb_q0, &xb_q0, &zb_q1, &xb_q1, gate_z_q0, gate_x_q0, gate_z_q1, gate_x_q1,
         ),
-        expected
+        expected_increases - expected_decreases
     );
 }
 
