@@ -401,14 +401,73 @@ impl<N: HugrNode> ModifierResolver<N> {
         h: &impl HugrView<Node = N>,
         func: N,
     ) -> Result<Option<N>, ModifierResolverErrors<N>> {
-        // NICOLA: TODO: See if this helper is really needed
-        lookup_custom_implementation(
-            h,
-            func,
+        let func_name = h
+            .get_optype(func)
+            .as_func_defn()
+            .map(|defn| defn.func_name().to_string())
+            .unwrap_or_default();
+        let read_error = |kind: &str, e: &dyn std::fmt::Display| {
+            ModifierResolverErrors::unreachable(format!(
+                "Failed to read {kind} implementation metadata for `{func_name}`: {e}"
+            ))
+        };
+        let func_node_if_required = |impl_name: Option<String>, kind: &str| match impl_name {
+            None => Ok(None),
+            Some(impl_name) => find_module_func_by_name(h, &impl_name)
+                .map(Some)
+                .ok_or_else(|| {
+                    ModifierResolverErrors::unreachable(format!(
+                        "{kind} implementation `{impl_name}` for function `{func_name}` not found."
+                    ))
+                }),
+        };
+
+        match (
             self.control_num(),
             self.modifiers().dagger,
             self.modifiers().num_exponents() > 0,
-        )
+        ) {
+            (0, false, false) => Ok(None),
+            (0, true, false) => func_node_if_required(
+                h.try_get_metadata::<metadata::DaggeredImplementation>(func)
+                    .map_err(|e| read_error("daggered", &e))?,
+                "Daggered",
+            ),
+            (0, false, true) => func_node_if_required(
+                h.try_get_metadata::<metadata::PoweredImplementation>(func)
+                    .map_err(|e| read_error("powered", &e))?,
+                "Powered",
+            ),
+            (0, true, true) => func_node_if_required(
+                h.try_get_metadata::<metadata::PowerDaggeredImplementation>(func)
+                    .map_err(|e| read_error("power-daggered", &e))?,
+                "Power-daggered",
+            ),
+            (n, false, false) => {
+                let impl_names = h
+                    .try_get_metadata::<metadata::ControlledImplementations>(func)
+                    .map_err(|e| read_error("controlled", &e))?;
+                find_controlled_implementation(h, impl_names, n, &func_name)
+            }
+            (n, true, false) => {
+                let impl_names = h
+                    .try_get_metadata::<metadata::CtrlDaggeredImplementations>(func)
+                    .map_err(|e| read_error("controlled-daggered", &e))?;
+                find_controlled_implementation(h, impl_names, n, &func_name)
+            }
+            (n, false, true) => {
+                let impl_names = h
+                    .try_get_metadata::<metadata::CtrlPoweredImplementations>(func)
+                    .map_err(|e| read_error("controlled-powered", &e))?;
+                find_controlled_implementation(h, impl_names, n, &func_name)
+            }
+            (n, true, true) => {
+                let impl_names = h
+                    .try_get_metadata::<metadata::CtrlPowerDaggeredImplementations>(func)
+                    .map_err(|e| read_error("controlled-power-daggered", &e))?;
+                find_controlled_implementation(h, impl_names, n, &func_name)
+            }
+        }
     }
 
     /// Return a cached adapter for a custom controlled or powered implementation.
@@ -1287,79 +1346,6 @@ fn pack_control_groups(
             Ok(group)
         })
         .collect()
-}
-
-/// Looks up the custom implementation of `func` registered for the given modifiers.
-fn lookup_custom_implementation<N: HugrNode>(
-    h: &impl HugrView<Node = N>,
-    func: N,
-    control_num: usize,
-    dagger: bool,
-    powered: bool,
-) -> Result<Option<N>, ModifierResolverErrors<N>> {
-    let func_name = h
-        .get_optype(func)
-        .as_func_defn()
-        .map(|defn| defn.func_name().to_string())
-        .unwrap_or_default();
-    let read_error = |kind: &str, e: &dyn std::fmt::Display| {
-        ModifierResolverErrors::unreachable(format!(
-            "Failed to read {kind} implementation metadata for `{func_name}`: {e}"
-        ))
-    };
-    let func_node_if_required = |impl_name: Option<String>, kind: &str| match impl_name {
-        None => Ok(None),
-        Some(impl_name) => find_module_func_by_name(h, &impl_name)
-            .map(Some)
-            .ok_or_else(|| {
-                ModifierResolverErrors::unreachable(format!(
-                    "{kind} implementation `{impl_name}` for function `{func_name}` not found."
-                ))
-            }),
-    };
-
-    match (control_num, dagger, powered) {
-        (0, false, false) => Ok(None),
-        (0, true, false) => func_node_if_required(
-            h.try_get_metadata::<metadata::DaggeredImplementation>(func)
-                .map_err(|e| read_error("daggered", &e))?,
-            "Daggered",
-        ),
-        (0, false, true) => func_node_if_required(
-            h.try_get_metadata::<metadata::PoweredImplementation>(func)
-                .map_err(|e| read_error("powered", &e))?,
-            "Powered",
-        ),
-        (0, true, true) => func_node_if_required(
-            h.try_get_metadata::<metadata::PowerDaggeredImplementation>(func)
-                .map_err(|e| read_error("power-daggered", &e))?,
-            "Power-daggered",
-        ),
-        (n, false, false) => {
-            let impl_names = h
-                .try_get_metadata::<metadata::ControlledImplementations>(func)
-                .map_err(|e| read_error("controlled", &e))?;
-            find_controlled_implementation(h, impl_names, n, &func_name)
-        }
-        (n, true, false) => {
-            let impl_names = h
-                .try_get_metadata::<metadata::CtrlDaggeredImplementations>(func)
-                .map_err(|e| read_error("controlled-daggered", &e))?;
-            find_controlled_implementation(h, impl_names, n, &func_name)
-        }
-        (n, false, true) => {
-            let impl_names = h
-                .try_get_metadata::<metadata::CtrlPoweredImplementations>(func)
-                .map_err(|e| read_error("controlled-powered", &e))?;
-            find_controlled_implementation(h, impl_names, n, &func_name)
-        }
-        (n, true, true) => {
-            let impl_names = h
-                .try_get_metadata::<metadata::CtrlPowerDaggeredImplementations>(func)
-                .map_err(|e| read_error("controlled-power-daggered", &e))?;
-            find_controlled_implementation(h, impl_names, n, &func_name)
-        }
-    }
 }
 
 /// Finds a function definition named `func_name` among the children of the module root.
