@@ -6,7 +6,10 @@
 
 The Boolean fixtures cover dataflow, control flow, a custom operation, and
 identity. The quantum fixtures cover operation replacements, symbolic rotation,
-and measurement.
+and measurement. The GPU 0.1.1 and WASM 0.4.1 graphs call ``decode``, read its
+result, dispose of the context, and return handles from get_context and lookup_by_id.
+Their handle fixtures exercise a legacy context input and nested handles on a passthrough wire.
+Their module-constant fixtures load the serialized module and return it.
 """
 
 from pathlib import Path
@@ -16,6 +19,7 @@ from hugr.build import Dfg, Function, Module
 from hugr.ext import Extension, OpDef, OpDefSig
 from hugr.hugr import Hugr
 from hugr.package import Package
+from hugr.std.int import INT_T
 from hugr.std.logic import Not
 from semver import Version
 
@@ -135,6 +139,78 @@ def generate_quantum_graphs() -> None:
     write_fixture("quantum-0.2.1-operations", module.hugr, *quantum_extensions)
 
 
+def generate_historical_compute(name: str, version: str) -> None:
+    compute = load_extension(name, version)
+    # Trace the "decode" lookup, integer argument, and returned result through
+    # one connected call using the legacy GPU or WASM definitions.
+    module_type = compute.get_type("module").instantiate([])
+    context_type = compute.get_type("context").instantiate([])
+    dfg = Dfg(module_type, context_type, INT_T, tys.USize())
+    module_input, context, argument, device = dfg.inputs()
+    row_arg = tys.ListArg([tys.TypeTypeArg(INT_T)])
+    function_type = compute.get_type("func").instantiate([row_arg, row_arg])
+    result_type = compute.get_type("result").instantiate([row_arg])
+    lookup_sig = tys.FunctionType([module_type], [function_type])
+    lookup = compute.get_op("lookup_by_name").instantiate(
+        [tys.StringArg("decode"), row_arg, row_arg], lookup_sig
+    )
+    call = compute.get_op("call").instantiate(
+        [row_arg, row_arg],
+        tys.FunctionType([context_type, function_type, INT_T], [result_type]),
+    )
+    read_result = compute.get_op("read_result").instantiate(
+        [row_arg], tys.FunctionType([result_type], [context_type, INT_T])
+    )
+    handle = dfg.add(lookup(module_input))
+    result = dfg.add(call(context, handle, argument))
+    read = dfg.add(read_result(result))
+    dfg.add_op(compute.get_op("dispose_context").instantiate(), read[0])
+    # Return both handles so the test can inspect the migrated Option<context>
+    # and func types, as well as the numeric ID used for the second lookup.
+    optional_context = dfg.add_op(compute.get_op("get_context").instantiate(), device)
+    lookup_by_id = compute.get_op("lookup_by_id").instantiate(
+        [tys.BoundedNatArg(42), row_arg, row_arg], lookup_sig
+    )
+    dfg.set_outputs(read[1], optional_context, dfg.add(lookup_by_id(module_input)))
+    write_fixture(f"{name}-{version}", dfg.hugr, compute)
+
+    # Dispose of a legacy context and pass a result containing a function
+    # handle straight through, so its type must migrate independently of any op.
+    inputs = tys.ListArg([tys.TypeTypeArg(module_type)])
+    outputs = tys.ListArg([tys.TypeTypeArg(context_type)])
+    passthrough_func = compute.get_type("func").instantiate([inputs, outputs])
+    nested = compute.get_type("result").instantiate(
+        [tys.ListArg([tys.TypeTypeArg(passthrough_func)])]
+    )
+    dfg = Dfg(context_type, nested)
+    context, passthrough = dfg.inputs()
+    dfg.add_op(compute.get_op("dispose_context").instantiate(), context)
+    dfg.set_outputs(passthrough)
+    write_fixture(f"{name}-{version}-handles", dfg.hugr, compute)
+
+    # Const and LoadConstant must agree on the migrated module type while the
+    # serialized filenames, including the GPU configuration, retain their values.
+    if name == "gpu":
+        module = val.Extension(
+            "ConstGpuModule",
+            module_type,
+            {"module_filename": "decode.ptx", "config_filename": "decode.json"},
+        )
+    else:
+        module = val.Extension(
+            "ConstWasmModule", module_type, {"module_filename": "decode.wasm"}
+        )
+    dfg = Dfg()
+    dfg.set_outputs(dfg.load(module))
+    write_fixture(f"{name}-{version}-module-constant", dfg.hugr, compute)
+
+
+def generate_historical_compute_fixtures() -> None:
+    generate_historical_compute("gpu", "0.1.1")
+    generate_historical_compute("wasm", "0.4.1")
+
+
 if __name__ == "__main__":
     generate_boolean_graphs()
     generate_quantum_graphs()
+    generate_historical_compute_fixtures()
