@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
 
-use crate::extension::cell;
+use crate::extension::{RESULT_EXTENSION_ID, cell};
 use crate::passes::composable::WithScope;
 use crate::passes::{ComposablePass, PassScope};
 
@@ -78,6 +78,7 @@ impl PreserveNode {
     /// * Assumes all Calls must be preserved. (One could scan the called `FuncDefn`, but would
     ///   also need to check for cycles in the [`ModuleGraph`](hugr_core::module_graph::ModuleGraph).)
     /// * Preserves `tket.cell.Map` because its callback may have observable effects.
+    /// * Preserves `tket.result` operations because reporting a result is observable.
     /// * Assumes all CFGs must be preserved. (One could, for example, allow acyclic
     ///   CFGs to be removed.)
     /// * Assumes all `TailLoops` must be preserved. (One could, for example, use dataflow
@@ -89,10 +90,11 @@ impl PreserveNode {
         }
     }
 
-    /// Calls can have observable effects even when their results are unused.
+    /// Preserve observable effects independently of termination.
     pub(super) fn ignoring_termination(op: &OpType) -> Self {
         match op {
             OpType::Call(_) | OpType::CallIndirect(_) => Self::MustKeep,
+            OpType::ExtensionOp(op) if op.extension_id() == &RESULT_EXTENSION_ID => Self::MustKeep,
             OpType::ExtensionOp(op)
                 if op.extension_id() == &cell::EXTENSION_ID
                     && cell::CellOpDef::from_def(op.def()) == Ok(cell::CellOpDef::Map) =>

@@ -54,7 +54,28 @@ mod test {
         futures::{FutureOpBuilder, FutureOpDef, future_type},
         qsystem::QSystemPlatform,
         qsystem::helios::HeliosOp,
+        result::ResultOp,
     };
+
+    #[test]
+    fn llvm_pass_preserves_unordered_result() {
+        let mut main = FunctionBuilder::new("main", Signature::new_endo(type_row![])).unwrap();
+        let value = main.add_load_value(hugr::ops::Value::true_val());
+        let result = main
+            .add_dataflow_op(ResultOp::new_bool("x"), [value])
+            .unwrap();
+        let unused = main.add_load_value(hugr::ops::Value::false_val());
+        let mut hugr = main.finish_hugr_with_outputs([]).unwrap();
+
+        QSystemLLVMPass::default()
+            .with_monomorphize(false)
+            .with_force_order(false)
+            .run(&mut hugr)
+            .unwrap();
+        hugr.validate().unwrap();
+        assert!(hugr.contains_node(result.node()));
+        assert!(!hugr.contains_node(unused.node()));
+    }
 
     #[rstest]
     #[case(QSystemPlatform::Helios)]
