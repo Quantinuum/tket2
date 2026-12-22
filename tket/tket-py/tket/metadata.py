@@ -40,13 +40,18 @@ __all__ = [
     "CircuitRewriteTraces",
     "ControlledImplementations",
     "CtrlDaggeredImplementations",
+    "CtrlPowerDaggeredImplementations",
+    "CtrlPoweredImplementations",
     "DaggeredImplementation",
     "ExpectedQubitsHint",
+    "HasSingleCall",
     "HeliosPlatformConfig",
     "HeliosPlatformConfigValue",
     "InlineAnnotation",
     "InlineAnnotationValue",
     "NumControlQubits",
+    "PowerDaggeredImplementation",
+    "PoweredImplementation",
     "PytketBit",
     "PytketBitRegisterNames",
     "PytketInputParameters",
@@ -100,6 +105,52 @@ class DaggeredImplementation(Metadata[str]):
     """
 
     KEY = _metadata.DAGGERED_IMPLEMENTATION
+
+
+class PoweredImplementation(Metadata[str]):
+    """Metadata key for the powered custom implementation of a function.
+
+    This is used to store the name of the custom powered implementation, if present.
+    """
+
+    KEY = _metadata.POWERED_IMPLEMENTATION
+
+
+class PowerDaggeredImplementation(Metadata[str]):
+    """Metadata key for the power-daggered custom implementation of a function.
+
+    This is used to store the name of the custom power-daggered implementation, if present.
+    """
+
+    KEY = _metadata.POWER_DAGGERED_IMPLEMENTATION
+
+
+class CtrlPoweredImplementations(Metadata[list[str]]):
+    """Metadata key for the controlled-powered custom implementations of a function.
+
+    This is used to store the names of the custom controlled-powered implementations, if present.
+    """
+
+    KEY = _metadata.CTRL_POWERED_IMPLEMENTATIONS
+
+
+class CtrlPowerDaggeredImplementations(Metadata[list[str]]):
+    """Metadata key for the controlled-power-daggered custom implementations of a function.
+
+    This is used to store the names of the custom controlled-power-daggered implementations, if present.
+    """
+
+    KEY = _metadata.CTRL_POWER_DAGGERED_IMPLEMENTATIONS
+
+
+class HasSingleCall(Metadata[bool]):
+    """Metadata key for flagging whether a modified block forwards to exactly one call.
+
+    Power modifiers can forward their exponent through such blocks to a custom powered
+    implementation instead of repeating the block.
+    """
+
+    KEY = _metadata.HAS_SINGLE_CALL
 
 
 class RewriteTraceValue(TypedDict):

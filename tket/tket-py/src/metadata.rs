@@ -4,9 +4,10 @@ use hugr::metadata::Metadata;
 use pyo3::prelude::*;
 use tket::metadata::{
     CircuitRewriteTraces, ControlledImplementations, CtrlDaggeredImplementations,
-    DaggeredImplementation, ExpectedQubitsHint, InlineAnnotation, NumControlQubits,
-    PytketBitRegisterNames, PytketInputParameters, PytketOpGroup, PytketQubitRegisterNames,
-    UnitaryFlags,
+    CtrlPowerDaggeredImplementations, CtrlPoweredImplementations, DaggeredImplementation,
+    ExpectedQubitsHint, HasSingleCall, InlineAnnotation, NumControlQubits,
+    PowerDaggeredImplementation, PoweredImplementation, PytketBitRegisterNames,
+    PytketInputParameters, PytketOpGroup, PytketQubitRegisterNames, UnitaryFlags,
 };
 use tket_qsystem::extension::qsystem::helios::HeliosPlatformConfig;
 
@@ -30,6 +31,20 @@ pub fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
         CtrlDaggeredImplementations::KEY,
     )?;
     m.add("DAGGERED_IMPLEMENTATION", DaggeredImplementation::KEY)?;
+    m.add("POWERED_IMPLEMENTATION", PoweredImplementation::KEY)?;
+    m.add(
+        "POWER_DAGGERED_IMPLEMENTATION",
+        PowerDaggeredImplementation::KEY,
+    )?;
+    m.add(
+        "CTRL_POWERED_IMPLEMENTATIONS",
+        CtrlPoweredImplementations::KEY,
+    )?;
+    m.add(
+        "CTRL_POWER_DAGGERED_IMPLEMENTATIONS",
+        CtrlPowerDaggeredImplementations::KEY,
+    )?;
+    m.add("HAS_SINGLE_CALL", HasSingleCall::KEY)?;
     m.add("NUM_CONTROL_QUBITS", NumControlQubits::KEY)?;
     Ok(m)
 }

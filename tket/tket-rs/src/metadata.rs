@@ -111,6 +111,57 @@ impl Metadata for CtrlDaggeredImplementations {
     type Type<'hugr> = Vec<FunctionName>;
 }
 
+/// Metadata key for the powered custom implementation of a function.
+///
+/// This is used to store the name of the custom powered implementation, if present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PoweredImplementation;
+impl Metadata for PoweredImplementation {
+    const KEY: &'static str = "tket.powered";
+    type Type<'hugr> = FunctionName;
+}
+
+/// Metadata key for the power-daggered custom implementation of a function.
+///
+/// This is used to store the name of the custom power-daggered implementation, if present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PowerDaggeredImplementation;
+impl Metadata for PowerDaggeredImplementation {
+    const KEY: &'static str = "tket.power_daggered";
+    type Type<'hugr> = FunctionName;
+}
+
+/// Metadata key for the controlled-powered custom implementations of a function.
+///
+/// This is used to store the names of the custom controlled-powered implementations, if present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CtrlPoweredImplementations;
+impl Metadata for CtrlPoweredImplementations {
+    const KEY: &'static str = "tket.ctrl_powered";
+    type Type<'hugr> = Vec<FunctionName>;
+}
+
+/// Metadata key for the controlled-power-daggered custom implementations of a function.
+///
+/// This is used to store the names of the custom controlled-power-daggered implementations, if present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CtrlPowerDaggeredImplementations;
+impl Metadata for CtrlPowerDaggeredImplementations {
+    const KEY: &'static str = "tket.ctrl_power_daggered";
+    type Type<'hugr> = Vec<FunctionName>;
+}
+
+/// Metadata key for flagging whether a modified block forwards to exactly one call.
+///
+/// Power modifiers can forward their exponent through such blocks to a custom powered
+/// implementation instead of repeating the block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HasSingleCall;
+impl Metadata for HasSingleCall {
+    const KEY: &'static str = "tket.has_single_call";
+    type Type<'hugr> = bool;
+}
+
 /// Metadata key for number of control qubits for the controlled implementations of a function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NumControlQubits;
