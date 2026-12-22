@@ -113,7 +113,7 @@ impl Metadata for CtrlDaggeredImplementations {
 
 /// Metadata key for the powered custom implementation of a function.
 ///
-/// The implementation takes the original inputs followed by an `int<6>` exponent.
+/// This is used to store the name of the custom powered implementation, if present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PoweredImplementation;
 impl Metadata for PoweredImplementation {
@@ -123,7 +123,7 @@ impl Metadata for PoweredImplementation {
 
 /// Metadata key for the power-daggered custom implementation of a function.
 ///
-/// The implementation takes the original inputs followed by an `int<6>` exponent.
+/// This is used to store the name of the custom power-daggered implementation, if present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PowerDaggeredImplementation;
 impl Metadata for PowerDaggeredImplementation {
@@ -133,8 +133,7 @@ impl Metadata for PowerDaggeredImplementation {
 
 /// Metadata key for the controlled-powered custom implementations of a function.
 ///
-/// Each implementation takes the original inputs, a borrowed control array, and an `int<6>`
-/// exponent.
+/// This is used to store the names of the custom controlled-powered implementations, if present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CtrlPoweredImplementations;
 impl Metadata for CtrlPoweredImplementations {
@@ -144,8 +143,7 @@ impl Metadata for CtrlPoweredImplementations {
 
 /// Metadata key for the controlled-power-daggered custom implementations of a function.
 ///
-/// Each implementation takes the original inputs, a borrowed control array, and an `int<6>`
-/// exponent.
+/// This is used to store the names of the custom controlled-power-daggered implementations, if present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CtrlPowerDaggeredImplementations;
 impl Metadata for CtrlPowerDaggeredImplementations {
@@ -153,7 +151,7 @@ impl Metadata for CtrlPowerDaggeredImplementations {
     type Type<'hugr> = Vec<FunctionName>;
 }
 
-/// Metadata key flagging whether a modified block forwards to exactly one call.
+/// Metadata key for flagging whether a modified block forwards to exactly one call.
 ///
 /// Power modifiers can forward their exponent through such blocks to a custom powered
 /// implementation instead of repeating the block.

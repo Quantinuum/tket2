@@ -108,45 +108,43 @@ class DaggeredImplementation(Metadata[str]):
 
 
 class PoweredImplementation(Metadata[str]):
-    """Metadata key for the custom powered implementation of a function.
+    """Metadata key for the powered custom implementation of a function.
 
-    The implementation takes the original inputs followed by an ``int<6>`` exponent.
+    This is used to store the name of the custom powered implementation, if present.
     """
 
     KEY = _metadata.POWERED_IMPLEMENTATION
 
 
 class PowerDaggeredImplementation(Metadata[str]):
-    """Metadata key for the custom power-daggered implementation of a function.
+    """Metadata key for the power-daggered custom implementation of a function.
 
-    The implementation takes the original inputs followed by an ``int<6>`` exponent.
+    This is used to store the name of the custom power-daggered implementation, if present.
     """
 
     KEY = _metadata.POWER_DAGGERED_IMPLEMENTATION
 
 
 class CtrlPoweredImplementations(Metadata[list[str]]):
-    """Metadata key for the custom controlled-powered implementations of a function.
+    """Metadata key for the controlled-powered custom implementations of a function.
 
-    Each implementation takes the original inputs, a borrowed control array, and an
-    ``int<6>`` exponent.
+    This is used to store the names of the custom controlled-powered implementations, if present.
     """
 
     KEY = _metadata.CTRL_POWERED_IMPLEMENTATIONS
 
 
 class CtrlPowerDaggeredImplementations(Metadata[list[str]]):
-    """Metadata key for the custom controlled-power-daggered implementations of a function.
+    """Metadata key for the controlled-power-daggered custom implementations of a function.
 
-    Each implementation takes the original inputs, a borrowed control array, and an
-    ``int<6>`` exponent.
+    This is used to store the names of the custom controlled-power-daggered implementations, if present.
     """
 
     KEY = _metadata.CTRL_POWER_DAGGERED_IMPLEMENTATIONS
 
 
 class HasSingleCall(Metadata[bool]):
-    """Metadata key flagging whether a modified block forwards to exactly one call.
+    """Metadata key for flagging whether a modified block forwards to exactly one call.
 
     Power modifiers can forward their exponent through such blocks to a custom powered
     implementation instead of repeating the block.
