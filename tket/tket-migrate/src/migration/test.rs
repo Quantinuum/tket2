@@ -1,13 +1,17 @@
 use super::{
     Migration,
-    test_helpers::{bool_cfg_graph, bool_graph, identity_graph, migrate_from_hugr_and_bytes},
+    test_helpers::{
+        bool_cfg_graph, bool_graph, extension_ops, identity_graph, migrate_from_hugr_and_bytes,
+    },
 };
 use crate::{
-    extension_loading::{get_extension, load_outdated_hugr, load_outdated_package},
+    extension_loading::{
+        MIGRATION_EXTENSION_REGISTRY, get_extension, load_outdated_hugr, load_outdated_package,
+    },
     update_maps::{OpMapping, OpReplacementTemplate, SimpleTemplate},
 };
 use hugr::{
-    Hugr, HugrView,
+    Extension, Hugr, HugrView,
     envelope::EnvelopeConfig,
     extension::{ExtensionId, Version},
     hugr::hugrmut::HugrMut,
@@ -272,6 +276,232 @@ fn migrate_quantum_measurement_to_new_extension_version() -> Result<(), Box<dyn 
                 .iter()
                 .all(|op| op.extension_id().to_string() != "tket.bool")
         );
+    }
+    Ok(())
+}
+
+/// Check that both migration APIs upgrade all six compute operations and their
+/// returned handles, preserving the numeric lookup ID and the `decode` call's wiring.
+#[test]
+fn migrate_historical_compute_graphs() -> Result<(), Box<dyn Error>> {
+    use hugr::extension::prelude::option_type;
+    use hugr::std_extensions::arithmetic::int_types::INT_TYPES;
+    use hugr::types::{Type, TypeArg, TypeRow};
+
+    /// Check that each of the six expected operations occurs once and belongs to
+    /// the specified extension version. Checking the legacy version first catches
+    /// fixtures that already resolve to the target version before migration.
+    fn check_operations(hugr: &Hugr, name: &str, version: &Version) {
+        let mut names = Vec::new();
+        for operation in extension_ops(hugr) {
+            assert_eq!(operation.extension_id().to_string(), name);
+            assert_eq!(&operation.extension_version(), version);
+            if operation.unqualified_id() == "lookup_by_id" {
+                assert_eq!(operation.args()[0], 42_u64.into());
+            }
+            names.push(operation.unqualified_id());
+        }
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "call",
+                "dispose_context",
+                "get_context",
+                "lookup_by_id",
+                "lookup_by_name",
+                "read_result"
+            ]
+        );
+    }
+
+    for (bytes, name, old, new) in [
+        (
+            include_bytes!("../../tests/fixtures/gpu-0.1.1.hugr").as_slice(),
+            "tket.gpu",
+            Version::new(0, 1, 1),
+            Version::new(0, 2, 0),
+        ),
+        (
+            include_bytes!("../../tests/fixtures/wasm-0.4.1.hugr").as_slice(),
+            "tket.wasm",
+            Version::new(0, 4, 1),
+            Version::new(0, 5, 0),
+        ),
+    ] {
+        // The fixture uses unversioned symbols. Supply only the legacy compute
+        // definition, with its historical type rows normalized for this loader.
+        let mut registry = hugr::std_extensions::STD_REG.clone();
+        registry.register(
+            MIGRATION_EXTENSION_REGISTRY
+                .get_exact(name, &old)
+                .unwrap()
+                .clone(),
+        );
+        let source = Hugr::load(bytes, Some(&registry))?;
+        check_operations(&source, name, &old);
+
+        let target = MIGRATION_EXTENSION_REGISTRY.get_exact(name, &new).unwrap();
+        let context = Type::from(target.get_type("context").unwrap().instantiate([])?);
+        let int = INT_TYPES[5].clone();
+        let row = TypeArg::new_list([int.clone()]);
+        let func = target
+            .get_type("func")
+            .unwrap()
+            .instantiate([row.clone(), row])?;
+        let outputs = TypeRow::from([int, option_type([context]).into(), func.into()]);
+        let migrated = migrate_from_hugr_and_bytes(source)?;
+        // Also check that the original unversioned package still loads end to end.
+        let loaded = Migration::default().apply(load_outdated_hugr(bytes)?)?;
+        for hugr in migrated.into_iter().chain([loaded]) {
+            check_operations(&hugr, name, &new);
+            assert_eq!(
+                hugr.signature(hugr.entrypoint()).unwrap().output(),
+                &outputs
+            );
+
+            let [input, output] = hugr.get_io(hugr.entrypoint()).unwrap();
+            let (read, port) = hugr.single_linked_output(output, 0).unwrap();
+            assert_eq!(port, 1.into());
+            let (call, _) = hugr.single_linked_output(read, 0).unwrap();
+            let (lookup, _) = hugr.single_linked_output(call, 1).unwrap();
+            assert_eq!(
+                hugr.single_linked_output(lookup, 0),
+                Some((input, 0.into()))
+            );
+            assert_eq!(hugr.single_linked_output(call, 0), Some((input, 1.into())));
+            assert_eq!(hugr.single_linked_output(call, 2), Some((input, 2.into())));
+            assert_eq!(
+                hugr.get_optype(read)
+                    .as_extension_op()
+                    .unwrap()
+                    .unqualified_id(),
+                "read_result"
+            );
+            assert_eq!(
+                hugr.get_optype(call)
+                    .as_extension_op()
+                    .unwrap()
+                    .unqualified_id(),
+                "call"
+            );
+            let lookup = hugr.get_optype(lookup).as_extension_op().unwrap();
+            assert_eq!(lookup.unqualified_id(), "lookup_by_name");
+            assert_eq!(lookup.args()[0], "decode".into());
+        }
+    }
+    Ok(())
+}
+
+/// Load each fixture with only its bundled legacy compute definition. The context
+/// consumed by `dispose_context` and the nested result handle passed through the
+/// graph must both acquire the target version, including the function's type rows.
+#[test]
+fn migrate_legacy_compute_handle_types() -> Result<(), Box<dyn Error>> {
+    use crate::extension_loading::get_extension;
+    use hugr::types::{Signature, Type, TypeArg};
+
+    fn signature(ext: &Extension) -> Result<Signature, Box<dyn Error>> {
+        let context = Type::from(ext.get_type("context").unwrap().instantiate([])?);
+        let module = Type::from(ext.get_type("module").unwrap().instantiate([])?);
+        let func = ext.get_type("func").unwrap().instantiate([
+            TypeArg::new_list([module]),
+            TypeArg::new_list([context.clone()]),
+        ])?;
+        let result = Type::from(
+            ext.get_type("result")
+                .unwrap()
+                .instantiate([TypeArg::new_list([Type::from(func)])])?,
+        );
+        Ok(Signature::new([context, result.clone()], [result]))
+    }
+
+    for (bytes, name, old, new) in [
+        (
+            include_bytes!("../../tests/fixtures/gpu-0.1.1-handles.hugr").as_slice(),
+            "tket.gpu",
+            Version::new(0, 1, 1),
+            Version::new(0, 2, 0),
+        ),
+        (
+            include_bytes!("../../tests/fixtures/wasm-0.4.1-handles.hugr").as_slice(),
+            "tket.wasm",
+            Version::new(0, 4, 1),
+            Version::new(0, 5, 0),
+        ),
+    ] {
+        let hugr = Hugr::load(bytes, None)?;
+        assert_eq!(
+            hugr.signature(hugr.entrypoint()).unwrap().as_ref(),
+            &signature(get_extension(name, &old)?)?
+        );
+        assert_eq!(
+            extension_ops(&hugr).next().unwrap().extension_version(),
+            old
+        );
+        let expected = signature(get_extension(name, &new)?)?;
+        for migrated in migrate_from_hugr_and_bytes(hugr)? {
+            assert_eq!(
+                migrated.signature(migrated.entrypoint()).unwrap().as_ref(),
+                &expected
+            );
+            let dispose = extension_ops(&migrated).next().unwrap();
+            assert_eq!(dispose.unqualified_id(), "dispose_context");
+            assert_eq!(dispose.extension_version(), new);
+        }
+    }
+    Ok(())
+}
+
+/// Load a legacy GPU or WASM module constant and verify that both migration
+/// APIs update the constant and its loader while preserving the serialized payload.
+#[test]
+fn migrate_compute_module_constants() -> Result<(), Box<dyn Error>> {
+    use crate::extension_loading::get_extension;
+    use hugr::ops::constant::CustomSerialized;
+    use hugr::types::Type;
+
+    for (bytes, name, old, new) in [
+        (
+            include_bytes!("../../tests/fixtures/gpu-0.1.1-module-constant.hugr").as_slice(),
+            "tket.gpu",
+            Version::new(0, 1, 1),
+            Version::new(0, 2, 0),
+        ),
+        (
+            include_bytes!("../../tests/fixtures/wasm-0.4.1-module-constant.hugr").as_slice(),
+            "tket.wasm",
+            Version::new(0, 4, 1),
+            Version::new(0, 5, 0),
+        ),
+    ] {
+        let payload = |hugr: &Hugr, version: &Version| -> Result<_, Box<dyn Error>> {
+            let ty = Type::from(
+                get_extension(name, version)?
+                    .get_type("module")
+                    .unwrap()
+                    .instantiate([])?,
+            );
+            let [_, output] = hugr.get_io(hugr.entrypoint()).unwrap();
+            let (load, _) = hugr.single_linked_output(output, 0).unwrap();
+            assert_eq!(
+                hugr.get_optype(load).as_load_constant().unwrap().datatype,
+                ty
+            );
+            let source = hugr.static_source(load).unwrap();
+            let constant = hugr.get_optype(source).as_const().unwrap();
+            assert_eq!(constant.get_type(), ty);
+            Ok(constant
+                .get_custom_value::<CustomSerialized>()
+                .unwrap()
+                .value()
+                .clone())
+        };
+        let hugr = Hugr::load(bytes, None)?;
+        let original = payload(&hugr, &old)?;
+        for migrated in migrate_from_hugr_and_bytes(hugr)? {
+            assert_eq!(payload(&migrated, &new)?, original);
+        }
     }
     Ok(())
 }

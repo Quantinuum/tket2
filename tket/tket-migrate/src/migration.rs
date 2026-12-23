@@ -8,7 +8,10 @@ use std::mem;
 use crate::{
     error::MigrationError,
     extension_loading::MIGRATION_EXTENSION_REGISTRY,
-    update_maps::{ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, VersionedMapping},
+    update_maps::{
+        ConstMapping, OpMapping, OpReplacementTemplate, TypeMapping, TypeReplacementTemplate,
+        VersionedMapping,
+    },
 };
 use hugr::package::Package;
 use hugr::{Hugr, HugrView};
@@ -63,11 +66,20 @@ impl Migration {
         // Retain the input definitions before replacements update the graph's registry.
         let mut registry = MIGRATION_EXTENSION_REGISTRY.clone();
         registry.extend(hugr.extensions());
-        let mut replacer = ReplaceTypes::new_with_op_version_matching(true);
+        let mut replacer = ReplaceTypes::new_with_version_matching(true);
 
         for (old_type, new_type) in self.type_mappings.iter().flat_map(VersionedMapping::iter) {
-            let old_type = old_type.get_type()?;
-            replacer.set_replace_type(old_type, new_type.clone());
+            match new_type {
+                TypeReplacementTemplate::Simple(ty) => {
+                    replacer.set_replace_type(old_type.get_type()?, ty.clone());
+                }
+                TypeReplacementTemplate::Parametrized(replacement) => {
+                    let replacement = replacement.clone();
+                    replacer.set_replace_parametrized_type(old_type.get_type_def()?, move |args| {
+                        replacement(args)
+                    });
+                }
+            }
         }
 
         for (old_element, replacement_template) in

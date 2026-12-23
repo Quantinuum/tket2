@@ -2,6 +2,8 @@
 //!
 //! Use [`Migration::default`] to build the default migration rules. These update
 //! legacy TKET quantum and boolean operations, the opaque boolean type, and its constants.
+//! GPU `0.1.1` and WASM `0.4.1` operations and handle types are upgraded to
+//! `0.2.0` and `0.5.0`, respectively. Module constants retain their serialized payload.
 //! To read a serialized HUGR before migrating it, use
 //! [`extension_loading::load_outdated_hugr`] to resolve its extensions against the bundled registry.
 //! The migrated HUGR is validated before being returned.
@@ -19,7 +21,7 @@
 pub mod extension_loading;
 pub mod migration;
 
-/// Default mappings for TKET quantum operations and legacy boolean operations, types, and constants.
+/// Default mappings for TKET quantum, boolean, GPU, and WASM extensions.
 mod default_maps;
 mod error;
 /// Define versioned operations, types, and their replacements.
@@ -35,6 +37,10 @@ use std::io;
 
 /// Upgrades `tket.quantum@0.2.1` operations to `0.3.0` and migrates
 /// `tket.bool@0.2.0` operations, types, and constants to their HUGR equivalents.
+/// GPU and WASM operations and their `module`, `context`, `func`, and `result` handles
+/// migrate from `0.1.1` to `0.2.0` and `0.4.1` to `0.5.0`, respectively.
+/// Types inside function and result handles migrate recursively. Module constants
+/// retain their serialized payload when their type is upgraded.
 ///
 /// Returns the validated HUGR after resolving extension definitions against the bundled
 /// registry combined with the input HUGR's definitions.
