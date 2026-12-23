@@ -395,7 +395,7 @@ impl<N: HugrNode> ModifierResolver<N> {
     /// Looks up a user-provided custom implementation of `func` for the current modifier.
     ///
     /// Returns the matching function node if the function's metadata registers a custom
-    /// daggered, controlled, or controlled-daggered implementation for the requested modifier.
+    /// implementation for the requested combination of control, dagger, and power modifiers.
     fn find_custom_implementation(
         &self,
         h: &impl HugrView<Node = N>,
@@ -406,63 +406,79 @@ impl<N: HugrNode> ModifierResolver<N> {
             .as_func_defn()
             .map(|defn| defn.func_name().to_string())
             .unwrap_or_default();
-
-        // Custom powered function are not supported (so far)
-        if !self.modifiers().exponent_inputs.is_empty() {
-            return Ok(None);
-        }
-        let requested_control_qubits = self.control_num();
-
-        match (requested_control_qubits, self.modifiers().dagger) {
-            (0, true) => {
-                let Some(impl_name) = h
-                    .try_get_metadata::<metadata::DaggeredImplementation>(func)
-                    .map_err(|e| {
-                        ModifierResolverErrors::unreachable(format!(
-                            "Failed to read daggered implementation metadata for `{func_name}`: {e}"
-                        ))
-                    })?
-                else {
-                    return Ok(None);
-                };
-                let impl_func = find_module_func_by_name(h, &impl_name).ok_or_else(|| {
+        let read_error = |kind: &str, e: &dyn std::fmt::Display| {
+            ModifierResolverErrors::unreachable(format!(
+                "Failed to read {kind} implementation metadata for `{func_name}`: {e}"
+            ))
+        };
+        let func_node_if_required = |impl_name: Option<String>, kind: &str| match impl_name {
+            None => Ok(None),
+            Some(impl_name) => find_module_func_by_name(h, &impl_name)
+                .map(Some)
+                .ok_or_else(|| {
                     ModifierResolverErrors::unreachable(format!(
-                        "Daggered implementation `{impl_name}` for function `{func_name}` not found."
+                        "{kind} implementation `{impl_name}` for function `{func_name}` not found."
                     ))
-                })?;
-                Ok(Some(impl_func))
-            }
-            (n, false) if n > 0 => {
+                }),
+        };
+
+        match (
+            self.control_num(),
+            self.modifiers().dagger,
+            self.modifiers().num_exponents() > 0,
+        ) {
+            (0, false, false) => Ok(None),
+            (0, true, false) => func_node_if_required(
+                h.try_get_metadata::<metadata::DaggeredImplementation>(func)
+                    .map_err(|e| read_error("daggered", &e))?,
+                "Daggered",
+            ),
+            (0, false, true) => func_node_if_required(
+                h.try_get_metadata::<metadata::PoweredImplementation>(func)
+                    .map_err(|e| read_error("powered", &e))?,
+                "Powered",
+            ),
+            (0, true, true) => func_node_if_required(
+                h.try_get_metadata::<metadata::PowerDaggeredImplementation>(func)
+                    .map_err(|e| read_error("power-daggered", &e))?,
+                "Power-daggered",
+            ),
+            (n, false, false) => {
                 let impl_names = h
                     .try_get_metadata::<metadata::ControlledImplementations>(func)
-                    .map_err(|e| {
-                         ModifierResolverErrors::unreachable(format!(
-                             "Failed to read controlled implementation metadata for `{func_name}`: {e}"
-                         ))
-                     })?;
+                    .map_err(|e| read_error("controlled", &e))?;
                 find_controlled_implementation(h, impl_names, n, &func_name)
             }
-            (n, true) if n > 0 => {
+            (n, true, false) => {
                 let impl_names = h
                     .try_get_metadata::<metadata::CtrlDaggeredImplementations>(func)
-                    .map_err(|e| {
-                         ModifierResolverErrors::unreachable(format!(
-                             "Failed to read controlled-daggered implementation metadata for `{func_name}`: {e}"
-                         ))
-                     })?;
+                    .map_err(|e| read_error("controlled-daggered", &e))?;
                 find_controlled_implementation(h, impl_names, n, &func_name)
             }
-            _ => Ok(None),
+            (n, false, true) => {
+                let impl_names = h
+                    .try_get_metadata::<metadata::CtrlPoweredImplementations>(func)
+                    .map_err(|e| read_error("controlled-powered", &e))?;
+                find_controlled_implementation(h, impl_names, n, &func_name)
+            }
+            (n, true, true) => {
+                let impl_names = h
+                    .try_get_metadata::<metadata::CtrlPowerDaggeredImplementations>(func)
+                    .map_err(|e| read_error("controlled-power-daggered", &e))?;
+                find_controlled_implementation(h, impl_names, n, &func_name)
+            }
         }
     }
 
-    /// Return a cached adapter for a custom controlled implementation.
+    /// Return a cached adapter for a custom controlled or powered implementation.
     ///
     /// The resolver expects the modified function to receive groups of controls as
-    /// owned arrays prepended to its ordinary arguments. Guppy custom implementations
-    /// instead receive a single borrowed control array after the ordinary inputs and
-    /// return it after the ordinary outputs. The adapter combines the control groups
-    /// into one borrowed array and reorders the inputs and outputs accordingly.
+    /// owned arrays prepended to its ordinary arguments, followed by one exponent per
+    /// power modifier. Guppy custom implementations instead receive a single borrowed
+    /// control array after the ordinary inputs, followed by a single exponent, and
+    /// return the control array after the ordinary outputs. The adapter combines the
+    /// control groups into one borrowed array, multiplies the exponents, and reorders
+    /// the inputs and outputs accordingly.
     fn custom_implementation_adapter(
         &mut self,
         h: &mut impl HugrMut<Node = N>,
@@ -470,9 +486,12 @@ impl<N: HugrNode> ModifierResolver<N> {
         custom_func: N,
     ) -> Result<N, ModifierResolverErrors<N>> {
         self.modified_functions.insert(original_func);
-        // The selected body is reused, not rebuilt, so its modifiers still need discovery.
+        // Ensure that the custom function is visited by the modifier solver later: custom implementation
+        // might contain modifiers
         self.new_callees.push(custom_func);
-        if self.modifiers().accum_ctrl.is_empty() {
+        // Return the custom function directly when there are no control arrays to adapt
+        // and at most one exponent.
+        if self.modifiers().accum_ctrl.is_empty() && self.modifiers().num_exponents() <= 1 {
             let original_defn = h.get_optype(original_func).as_func_defn().ok_or_else(|| {
                 ModifierResolverErrors::unreachable(format!(
                     "Cannot use a custom implementation for non-function node {original_func}."
@@ -483,14 +502,17 @@ impl<N: HugrNode> ModifierResolver<N> {
                     "Custom implementation node {custom_func} is not a function."
                 ))
             })?;
-            if original_defn.signature() != custom_defn.signature() {
+            // A powered implementation takes the exponent after the original inputs.
+            let mut expected_signature = original_defn.signature().clone();
+            self.append_power_inputs(expected_signature.body_mut());
+            if &expected_signature != custom_defn.signature() {
                 return Err(ModifierResolverErrors::unresolvable(
                     custom_func,
                     format!(
                         "Custom implementation `{}` has an incompatible signature; expected `{}`, \
                          found `{}`.",
                         custom_defn.func_name(),
-                        original_defn.signature(),
+                        expected_signature,
                         custom_defn.signature(),
                     ),
                     h.get_optype(custom_func).clone(),
@@ -509,6 +531,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         // The adapter signature is the original signature modified by the combined modifier, as
         // the function was modified without using the custom implementation.
         self.modify_signature(adapter_signature.body_mut(), false);
+        self.append_power_inputs(adapter_signature.body_mut());
         let adapter_func = self.build_custom_adapter(h, &spec, adapter_signature, custom_func)?;
 
         // cache the adapter for future use
@@ -551,6 +574,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         }
 
         let control_count = self.control_num();
+        let powered = self.modifiers().num_exponents() > 0;
         let mut expected = original_signature.clone();
         if control_count > 0 {
             let control_type = borrow_array_type(control_count as u64, qb_t());
@@ -561,23 +585,45 @@ impl<N: HugrNode> ModifierResolver<N> {
                 .push(control_type.clone());
             expected.body_mut().output.to_mut().push(control_type);
         }
+        if powered {
+            expected.body_mut().input.to_mut().push(int_type(6));
+        }
         if custom_signature != expected {
-            let message = if control_count > 0 {
-                format!(
-                    "Custom controlled implementation `{custom_name}` must place a trailing \
-                     borrow_array of {control_count} control qubits after the ordinary inputs and \
-                     outputs; expected `{} -> {}`, found \
-                     `{} -> {}`.",
-                    expected.body().input,
-                    expected.body().output,
-                    custom_signature.body().input,
-                    custom_signature.body().output,
-                )
-            } else {
-                format!(
+            let message = match (control_count, powered) {
+                (0, false) => format!(
                     "Custom implementation `{custom_name}` has an incompatible signature; expected \
                      `{expected}`, found `{custom_signature}`.",
-                )
+                ),
+                (n, powered) => {
+                    let (kind, layout) = match (n, powered) {
+                        (0, _) => (
+                            "powered",
+                            "an int<6> exponent after the ordinary inputs".to_string(),
+                        ),
+                        (n, false) => (
+                            "controlled",
+                            format!(
+                                "a borrow_array of {n} control qubits after the ordinary inputs \
+                                 and outputs"
+                            ),
+                        ),
+                        (n, true) => (
+                            "controlled-powered",
+                            format!(
+                                "a borrow_array of {n} control qubits after the ordinary inputs and \
+                                 outputs, followed by an int<6> exponent input"
+                            ),
+                        ),
+                    };
+                    format!(
+                        "Custom {kind} implementation `{custom_name}` must place {layout}; expected \
+                         `{} -> {}`, found `{} -> {}`.",
+                        expected.body().input,
+                        expected.body().output,
+                        custom_signature.body().input,
+                        custom_signature.body().output,
+                    )
+                }
             };
             return Err(ModifierResolverErrors::unresolvable(
                 custom_func,
@@ -664,6 +710,10 @@ impl<N: HugrNode> ModifierResolver<N> {
                     metadata::DaggeredImplementation::KEY,
                     metadata::ControlledImplementations::KEY,
                     metadata::CtrlDaggeredImplementations::KEY,
+                    metadata::PoweredImplementation::KEY,
+                    metadata::PowerDaggeredImplementation::KEY,
+                    metadata::CtrlPoweredImplementations::KEY,
+                    metadata::CtrlPowerDaggeredImplementations::KEY,
                 ]
                 .contains(&key.as_str())
             })
@@ -1174,7 +1224,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         Ok(())
     }
 
-    /// Build, insert, and link the adapter for a custom implementation.
+    /// Build, insert, and link the adapter for a controlled or powered custom implementation.
     ///
     /// The adapter is built as a standalone HUGR, so its call to `custom_func` is linked only after
     /// insertion into `h`. The returned node is the inserted adapter function.
@@ -1193,14 +1243,23 @@ impl<N: HugrNode> ModifierResolver<N> {
             .collect::<Vec<_>>()
             .join("_");
 
+        let num_exponents = self.modifiers().num_exponents();
+        let adapter_name = match (control_layout.is_empty(), num_exponents) {
+            (false, 0) => format!("__controller_adapter[{}]__{layout_name}", spec.custom_name),
+            (true, _) => format!("__power_adapter[{}]__P{num_exponents}", spec.custom_name),
+            (false, _) => format!(
+                "__ctrl_power_adapter[{}]__{layout_name}_P{num_exponents}",
+                spec.custom_name
+            ),
+        };
+
         // New adapter function
-        let mut adapter = FunctionBuilder::new(
-            format!("__controller_adapter[{}]__{layout_name}", spec.custom_name),
-            adapter_signature,
-        )?;
+        let mut adapter = FunctionBuilder::new(adapter_name, adapter_signature)?;
 
         let adapter_inputs = adapter.input_wires().collect::<Vec<_>>();
         let control_group_count = control_layout.len();
+        let ordinary_inputs =
+            adapter_inputs[control_group_count..adapter_inputs.len() - num_exponents].to_vec();
         // Consume every control group, including empty arrays.
         let control_qubits = self.unpack_controls(
             &mut adapter,
@@ -1211,10 +1270,12 @@ impl<N: HugrNode> ModifierResolver<N> {
         } else {
             None
         };
-        let custom_arguments = adapter_inputs
+        // Custom powered implementations take a single, combined exponent.
+        let exponent = self.multiply_exponent_inputs(&mut adapter)?;
+        let custom_arguments = ordinary_inputs
             .into_iter()
-            .skip(control_group_count)
-            .chain(custom_control);
+            .chain(custom_control)
+            .chain(exponent);
 
         // Call the custom implementation
         let custom_call_op =
@@ -2032,8 +2093,8 @@ mod test {
             assert_eq!(node, custom.node());
             assert_eq!(optype, custom_optype);
             assert!(msg.starts_with(
-                "Custom controlled implementation `custom` must place a trailing borrow_array of \
-                 1 control qubits"
+                "Custom controlled implementation `custom` must place a borrow_array of 1 control \
+                 qubits after the ordinary inputs and outputs"
             ));
         });
     }
