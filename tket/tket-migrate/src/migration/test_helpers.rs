@@ -1,4 +1,23 @@
-use hugr::Hugr;
+use super::Migration;
+use crate::extension_loading::load_outdated_hugr;
+use hugr::{Hugr, envelope::EnvelopeConfig, package::Package};
+use std::error::Error;
+
+/// Migrates a graph directly and after loading it with the bundled definitions.
+pub(super) fn migrate_from_hugr_and_bytes(hugr: Hugr) -> Result<[Hugr; 2], Box<dyn Error>> {
+    // Package::from_hugr omits extension definitions, so loading the bytes
+    // must resolve the legacy operations and types from the bundled registry.
+    let package = Package::from_hugr(hugr.clone());
+    assert!(package.extensions.is_empty());
+    let mut bytes = Vec::new();
+    package.store(&mut bytes, EnvelopeConfig::text())?;
+    assert!(Hugr::load(bytes.as_slice(), None).is_err());
+    let loaded = load_outdated_hugr(bytes.as_slice())?;
+    let migration = Migration::default();
+    Ok([migration.apply(hugr)?, migration.apply(loaded)?])
+}
+
+// todo: move these 3 function in
 
 pub(super) fn bool_graph() -> Result<Hugr, hugr::envelope::ReadError> {
     Hugr::load(

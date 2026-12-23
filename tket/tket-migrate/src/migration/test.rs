@@ -1,15 +1,15 @@
 use super::{
     Migration,
-    test_helpers::{bool_cfg_graph, bool_graph, identity_graph},
+    test_helpers::{bool_cfg_graph, bool_graph, identity_graph, migrate_from_hugr_and_bytes},
 };
 use crate::{
-    extension_loading::{load_outdated_hugr, load_outdated_package},
+    extension_loading::{get_extension, load_outdated_hugr, load_outdated_package},
     update_maps::{OpMapping, OpReplacementTemplate, SimpleTemplate},
 };
 use hugr::{
     Hugr, HugrView,
     envelope::EnvelopeConfig,
-    extension::Version,
+    extension::{ExtensionId, Version},
     hugr::hugrmut::HugrMut,
     ops::{DataflowOpTrait, OpTrait},
     package::Package,
@@ -19,20 +19,6 @@ use std::{
     error::Error,
 };
 use tket::passes::replace_types::NodeTemplate;
-
-/// Migrates a graph directly and after loading it with the bundled definitions.
-fn migrate_from_hugr_and_bytes(hugr: Hugr) -> Result<[Hugr; 2], Box<dyn Error>> {
-    // Package::from_hugr omits extension definitions, so loading the bytes
-    // must resolve the legacy operations and types from the bundled registry.
-    let package = Package::from_hugr(hugr.clone());
-    assert!(package.extensions.is_empty());
-    let mut bytes = Vec::new();
-    package.store(&mut bytes, EnvelopeConfig::text())?;
-    assert!(Hugr::load(bytes.as_slice(), None).is_err());
-    let loaded = load_outdated_hugr(bytes.as_slice())?;
-    let migration = Migration::default();
-    Ok([migration.apply(hugr)?, migration.apply(loaded)?])
-}
 
 #[test]
 fn empty_maps_preserve_an_existing_graph() -> Result<(), Box<dyn Error>> {
@@ -182,7 +168,10 @@ fn migrate_quantum_circuit_with_symbolic_rotation() -> Result<(), Box<dyn Error>
 
         for (node, name) in [(h, "H"), (angle, "symbolic_angle"), (rz, "Rz")] {
             let op = migrated.get_optype(node).as_extension_op().unwrap();
-            assert_eq!(op.extension_id(), tket::extension::TKET_EXTENSION.name());
+            assert_eq!(
+                op.extension_id(),
+                &ExtensionId::new_unchecked("tket.quantum")
+            );
             assert_eq!(op.extension_version(), Version::new(0, 3, 0));
             assert_eq!(op.unqualified_id(), name);
         }
@@ -200,7 +189,7 @@ fn migrate_quantum_operations_to_corresponding_new_operations() -> Result<(), Bo
     )?;
     hugr.validate()?;
 
-    let target = &tket::extension::TKET_EXTENSION;
+    let target = get_extension("tket.quantum", &Version::new(0, 3, 0))?;
     let source_version = Version::new(0, 2, 1);
     let source = hugr
         .extensions()
