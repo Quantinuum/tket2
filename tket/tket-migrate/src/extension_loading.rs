@@ -1,11 +1,12 @@
 //! Load local extension definitions for migration.
 
-use std::{ops::Deref, sync::LazyLock};
+use std::{io, ops::Deref, sync::LazyLock};
 
 use hugr::{
-    Extension,
+    Extension, Hugr,
     extension::{ExtensionRegistry, OpDef, Version},
     ops::ExtensionOp,
+    package::Package,
 };
 
 use crate::error::ExtensionLookupError;
@@ -62,11 +63,6 @@ pub(crate) fn get_extension_op_by_name(
 /// The registry starts from the standard HUGR extensions and is extended with
 /// the legacy extension definitions bundled in the `extensions` directory.
 /// The bundled definitions are resolved against the standard registry.
-///
-/// # Panics
-///
-/// Panics if a bundled extension is not valid JSON, or if the bundled
-/// extensions cannot be resolved.
 pub fn migration_extension_registry() -> ExtensionRegistry {
     let legacy_extensions = [
         include_str!("../extensions/TKET1-0.2.0.json"),
@@ -107,4 +103,20 @@ pub fn migration_extension_registry() -> ExtensionRegistry {
 
     registry.extend(legacy_registry);
     registry
+}
+
+/// Load a serialized HUGR using the bundled [MIGRATION_EXTENSION_REGISTRY].
+///
+/// Use [`crate::migration::Migration::apply`] to migrate the loaded HUGR.
+pub fn load_outdated_hugr(bytes: impl io::BufRead) -> Result<Hugr, hugr::envelope::ReadError> {
+    Hugr::load(bytes, Some(&MIGRATION_EXTENSION_REGISTRY))
+}
+
+/// Load a serialized package using the bundled [MIGRATION_EXTENSION_REGISTRY].
+///
+/// Use [`crate::migration::Migration::apply_pkg`] to migrate the loaded package.
+pub fn load_outdated_package(
+    bytes: impl io::BufRead,
+) -> Result<Package, hugr::envelope::ReadError> {
+    Package::load(bytes, Some(&MIGRATION_EXTENSION_REGISTRY))
 }

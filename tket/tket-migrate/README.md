@@ -18,19 +18,20 @@ Load a serialized HUGR and save the migrated graph to a new file.
 
 ```rust,no_run
 use std::{fs::File, io::BufReader};
-use hugr::Hugr;
-use tket_migrate::migrate_bytes_default;
+use tket_migrate::{Migration, extension_loading::load_outdated_hugr};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = BufReader::new(File::open("circuit.hugr")?);
-    let migrated: Hugr = migrate_bytes_default(input)?;
+    let hugr = load_outdated_hugr(input)?;
+    let migrated = Migration::default().apply(hugr)?;
     migrated.store(File::create("migrated.hugr")?, Default::default())?;
     Ok(())
 }
 ```
 
-For an existing `Hugr`, use `migrate_hugr_default`. Both functions use bundled
-extension definitions and validate the migrated graph before returning it.
+`load_outdated_hugr` loads a hugr with potentially outdated extension definitions using the bundled registry.
+If you already have a `Hugr`, pass it directly to `Migration::default().apply(hugr)`.
+`apply` validates the migrated graph before returning it.
 
 See the [changelog] for details.
 
