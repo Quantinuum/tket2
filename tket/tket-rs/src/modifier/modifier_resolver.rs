@@ -2576,6 +2576,42 @@ mod tests {
 
     #[test]
     #[cfg_attr(miri, ignore)] // Opening files is not supported in (isolated) miri
+    fn custom_dagger_preserves_empty_control_array() {
+        let mut h = load_guppy_example(
+            "../../test_files/modifier_examples/regressions/empty_control_custom_dagger.hugr",
+        )
+        .unwrap();
+        test_resolve(&mut h);
+
+        let signature = Signature::new_endo([array_type(0, qb_t()), qb_t()]);
+        let adapter = h
+            .children(h.module_root())
+            .find(|&node| {
+                h.get_optype(node)
+                    .as_func_defn()
+                    .is_some_and(|defn| defn.signature().body() == &signature)
+                    && h.children(node).any(|child| h.get_optype(child).is_call())
+            })
+            .unwrap();
+        let callee = h
+            .children(adapter)
+            .find_map(|node| {
+                h.get_optype(node)
+                    .is_call()
+                    .then(|| h.static_source(node).unwrap())
+            })
+            .unwrap();
+        assert!(
+            h.get_optype(callee)
+                .as_func_defn()
+                .unwrap()
+                .func_name()
+                .ends_with(".phase.daggered")
+        );
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)] // Opening files is not supported in (isolated) miri
     fn power_resolution_marks_generated_tail_loops() {
         let mut h =
             load_guppy_example("../../test_files/modifier_examples/power_modifier.hugr").unwrap();

@@ -472,7 +472,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         self.modified_functions.insert(original_func);
         // The selected body is reused, not rebuilt, so its modifiers still need discovery.
         self.new_callees.push(custom_func);
-        if self.control_num() == 0 {
+        if self.modifiers().accum_ctrl.is_empty() {
             let original_defn = h.get_optype(original_func).as_func_defn().ok_or_else(|| {
                 ModifierResolverErrors::unreachable(format!(
                     "Cannot use a custom implementation for non-function node {original_func}."
@@ -516,7 +516,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         Ok(adapter_func)
     }
 
-    /// Get the specifications for a building the adapter and validates the signatures.
+    /// Validate the custom signature and collect the information for building an adapter.
     fn get_custom_adapter_specs(
         &self,
         h: &impl HugrView<Node = N>,
@@ -538,7 +538,6 @@ impl<N: HugrNode> ModifierResolver<N> {
         let custom_signature = custom_defn.signature().clone();
         let custom_name = custom_defn.func_name().clone();
 
-        let custom_optype = h.get_optype(custom_func).clone();
         if !original_signature.params().is_empty() || !custom_signature.params().is_empty() {
             return Err(ModifierResolverErrors::unresolvable(
                 custom_func,
@@ -547,42 +546,43 @@ impl<N: HugrNode> ModifierResolver<N> {
                      `{custom_name}`).",
                     original_defn.func_name()
                 ),
-                custom_optype,
+                h.get_optype(custom_func).clone(),
             ));
         }
 
-        let control_type = borrow_array_type(self.control_num() as u64, qb_t());
-        let original_body = original_signature.body();
-        let custom_body = custom_signature.body();
-        let expected_custom_input: TypeRow = original_body
-            .input
-            .iter()
-            .cloned()
-            .chain([control_type.clone()])
-            .collect::<Vec<_>>()
-            .into();
-        let expected_custom_output: TypeRow = original_body
-            .output
-            .iter()
-            .cloned()
-            .chain([control_type])
-            .collect::<Vec<_>>()
-            .into();
-        if custom_body.input != expected_custom_input
-            || custom_body.output != expected_custom_output
-        {
-            return Err(ModifierResolverErrors::unresolvable(
-                custom_func,
+        let control_count = self.control_num();
+        let mut expected = original_signature.clone();
+        if control_count > 0 {
+            let control_type = borrow_array_type(control_count as u64, qb_t());
+            expected
+                .body_mut()
+                .input
+                .to_mut()
+                .push(control_type.clone());
+            expected.body_mut().output.to_mut().push(control_type);
+        }
+        if custom_signature != expected {
+            let message = if control_count > 0 {
                 format!(
                     "Custom controlled implementation `{custom_name}` must place a trailing \
-                     borrow_array of {} control qubits after the ordinary inputs and outputs; \
-                     expected `{expected_custom_input} -> {expected_custom_output}`, found \
+                     borrow_array of {control_count} control qubits after the ordinary inputs and \
+                     outputs; expected `{} -> {}`, found \
                      `{} -> {}`.",
-                    self.control_num(),
-                    custom_body.input,
-                    custom_body.output,
-                ),
-                custom_optype,
+                    expected.body().input,
+                    expected.body().output,
+                    custom_signature.body().input,
+                    custom_signature.body().output,
+                )
+            } else {
+                format!(
+                    "Custom implementation `{custom_name}` has an incompatible signature; expected \
+                     `{expected}`, found `{custom_signature}`.",
+                )
+            };
+            return Err(ModifierResolverErrors::unresolvable(
+                custom_func,
+                message,
+                h.get_optype(custom_func).clone(),
             ));
         }
 
@@ -1174,7 +1174,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         Ok(())
     }
 
-    /// Build, insert, and link the adapter for a controlled custom implementation.
+    /// Build, insert, and link the adapter for a custom implementation.
     ///
     /// The adapter is built as a standalone HUGR, so its call to `custom_func` is linked only after
     /// insertion into `h`. The returned node is the inserted adapter function.
@@ -1186,6 +1186,7 @@ impl<N: HugrNode> ModifierResolver<N> {
         custom_func: N,
     ) -> Result<N, ModifierResolverErrors<N>> {
         let control_layout = &self.modifiers().accum_ctrl;
+        let control_count = self.control_num();
         let layout_name = control_layout
             .iter()
             .map(usize::to_string)
@@ -1200,16 +1201,20 @@ impl<N: HugrNode> ModifierResolver<N> {
 
         let adapter_inputs = adapter.input_wires().collect::<Vec<_>>();
         let control_group_count = control_layout.len();
-        // Unpack the control groups and them pack them into a single borrowed array
+        // Consume every control group, including empty arrays.
         let control_qubits = self.unpack_controls(
             &mut adapter,
             adapter_inputs[..control_group_count].iter().copied(),
         )?;
-        let custom_control = adapter.add_new_borrow_array(qb_t(), control_qubits)?;
+        let custom_control = if control_count > 0 {
+            Some(adapter.add_new_borrow_array(qb_t(), control_qubits)?)
+        } else {
+            None
+        };
         let custom_arguments = adapter_inputs
             .into_iter()
             .skip(control_group_count)
-            .chain([custom_control]);
+            .chain(custom_control);
 
         // Call the custom implementation
         let custom_call_op =
@@ -1218,16 +1223,16 @@ impl<N: HugrNode> ModifierResolver<N> {
         let custom_call = adapter.add_dataflow_op(custom_call_op, custom_arguments)?;
 
         let mut ordinary_outputs = custom_call.outputs().collect::<Vec<_>>();
-        let returned_controls = ordinary_outputs
-            .pop()
-            .expect("the validated custom signature has a control output");
-        let control_num = control_layout.iter().sum::<usize>();
-
         // Unpack the returned control array and repack it into the resolver's control groups.
-        let returned_control_qubits =
-            adapter.add_borrow_array_unpack(qb_t(), control_num as u64, returned_controls)?;
-        // We expect that the returned control qubits match exactly the control layout
-        assert_eq!(returned_control_qubits.len(), control_num);
+        let returned_control_qubits = if control_count > 0 {
+            let returned_controls = ordinary_outputs
+                .pop()
+                .expect("the validated custom signature has a control output");
+            adapter.add_borrow_array_unpack(qb_t(), control_count as u64, returned_controls)?
+        } else {
+            Vec::new()
+        };
+        assert_eq!(returned_control_qubits.len(), control_count);
         let control_outputs =
             pack_control_groups(&mut adapter, &returned_control_qubits, control_layout)?;
         adapter.set_outputs(control_outputs.into_iter().chain(ordinary_outputs))?;
