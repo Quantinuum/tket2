@@ -1,6 +1,8 @@
 use super::{
     Migration,
-    test_helpers::{bool_cfg_graph, bool_graph, identity_graph, migrate_from_hugr_and_bytes},
+    test_helpers::{
+        bool_cfg_graph, bool_graph, extension_ops, identity_graph, migrate_from_hugr_and_bytes,
+    },
 };
 use crate::{
     extension_loading::{
@@ -13,7 +15,7 @@ use hugr::{
     envelope::EnvelopeConfig,
     extension::{ExtensionId, Version},
     hugr::hugrmut::HugrMut,
-    ops::{DataflowOpTrait, ExtensionOp, OpTrait},
+    ops::{DataflowOpTrait, OpTrait},
     package::Package,
 };
 use std::{
@@ -276,12 +278,6 @@ fn migrate_quantum_measurement_to_new_extension_version() -> Result<(), Box<dyn 
         );
     }
     Ok(())
-}
-
-/// Iterate over the extension operations whose names, versions, or arguments the tests inspect.
-fn extension_ops(hugr: &Hugr) -> impl Iterator<Item = &ExtensionOp> {
-    hugr.nodes()
-        .filter_map(|node| hugr.get_optype(node).as_extension_op())
 }
 
 /// Check that both migration APIs upgrade all six compute operations and their

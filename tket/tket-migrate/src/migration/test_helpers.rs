@@ -1,6 +1,6 @@
 use super::Migration;
 use crate::extension_loading::load_outdated_hugr;
-use hugr::{Hugr, envelope::EnvelopeConfig, package::Package};
+use hugr::{Hugr, HugrView, envelope::EnvelopeConfig, ops::ExtensionOp, package::Package};
 use std::error::Error;
 
 /// Migrates a graph directly and after loading it with the bundled definitions.
@@ -15,6 +15,12 @@ pub(super) fn migrate_from_hugr_and_bytes(hugr: Hugr) -> Result<[Hugr; 2], Box<d
     let loaded = load_outdated_hugr(bytes.as_slice())?;
     let migration = Migration::default();
     Ok([migration.apply(hugr)?, migration.apply(loaded)?])
+}
+
+/// Iterate over the extension operations whose names, versions, or arguments the tests inspect.
+pub(super) fn extension_ops(hugr: &Hugr) -> impl Iterator<Item = &ExtensionOp> {
+    hugr.nodes()
+        .filter_map(|node| hugr.get_optype(node).as_extension_op())
 }
 
 // todo: move these 3 function in
