@@ -24,7 +24,6 @@ pub(crate) mod conversions;
 pub(crate) mod float_ops;
 pub(crate) mod int_ops;
 pub(crate) mod list;
-pub(crate) mod logic;
 
 #[derive(Debug, Clone, Default)]
 /// A configuration for the Constant Folding pass.
