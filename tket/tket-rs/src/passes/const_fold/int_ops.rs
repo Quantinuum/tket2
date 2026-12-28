@@ -1,21 +1,33 @@
-use std::{
-    cmp::{max, min},
-    sync::LazyLock,
-};
+use std::cmp::{max, min};
+use std::sync::{LazyLock, Weak};
 
 use hugr::IncomingPort;
-use hugr::extension::{
-    ConstFoldResult, Folder, OpDef,
-    prelude::{ConstError, sum_with_error},
-};
-use hugr::ops::{
-    Value,
-    constant::{get_pair_of_input_values, get_single_input_value},
-};
+use hugr::extension::prelude::{ConstError, sum_with_error};
+use hugr::extension::simple_op::MakeExtensionOp;
+use hugr::extension::{ConstFoldResult, Extension, Folder, OpDef};
+use hugr::ops::Value;
+use hugr::ops::constant::{get_pair_of_input_values, get_single_input_value};
 use hugr::std_extensions::arithmetic::int_types::{ConstInt, INT_TYPES, get_log_width};
 use hugr::types::{Type, TypeArg};
 
-use hugr::std_extensions::arithmetic::int_ops::IntOpDef;
+use hugr::std_extensions::arithmetic::int_ops::{EXTENSION_ID, IntOpDef};
+use strum::IntoEnumIterator;
+
+pub(crate) fn add_impls(ext: &mut Extension, w: &Weak<Extension>) {
+    assert_eq!(ext.name(), &EXTENSION_ID);
+    for op in IntOpDef::iter() {
+        let op_arc = ext.remove_op(op.op_id()).unwrap();
+        let op_def = ext
+            .add_op(
+                op_arc.name().clone(),
+                op_arc.description().to_string(),
+                op_arc.signature_func().clone(),
+                w,
+            )
+            .expect("Extension cannot contain OpDef as we just removed it");
+        set_fold(&op, op_def);
+    }
+}
 
 static INARROW_ERROR_VALUE: LazyLock<Value> = LazyLock::new(|| {
     ConstError {
@@ -83,7 +95,7 @@ fn divmod_s(n: i64, m: u64) -> (i64, u64) {
     }
 }
 
-pub(super) fn set_fold(op: &IntOpDef, def: &mut OpDef) {
+fn set_fold(op: &IntOpDef, def: &mut OpDef) {
     def.set_constant_folder(match op {
         IntOpDef::iwiden_u => Folder {
             folder: Box::new(

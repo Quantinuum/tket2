@@ -491,7 +491,7 @@ mod test {
                 e.add_op(
                     "copy".into(),
                     String::new(),
-                    SignatureFunc::CustomFunc(Box::new(NWayCopySigFn(lin))),
+                    SignatureFunc::CustomFunc(Arc::new(NWayCopySigFn(lin))),
                     w,
                 )
                 .unwrap();

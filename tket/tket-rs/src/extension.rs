@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use crate::TketOp;
+use crate::passes::const_fold;
 use crate::serialize::pytket::extension::OpaqueTk1Op;
 use hugr::Extension;
 use hugr::extension::simple_op::MakeOpDef;
@@ -13,6 +14,7 @@ use hugr::extension::{
 };
 use hugr::hugr::IdentList;
 use hugr::std_extensions::STD_REG;
+use hugr::std_extensions::arithmetic::int_ops;
 use hugr::types::type_param::{TypeArg, TypeParam};
 use hugr::types::{PolyFuncType, PolyFuncTypeRV};
 use lazy_static::lazy_static;
@@ -57,10 +59,19 @@ pub static ref TKET1_EXTENSION: Arc<Extension>  = {
 };
 
 /// Extension registry including the prelude, std, TKET1, and tket extensions.
-pub static ref REGISTRY: ExtensionRegistry = ExtensionRegistry::new(
-    STD_REG.iter_all().cloned().chain(tket_extensions())
-);
-
+pub static ref REGISTRY: ExtensionRegistry = {
+    let mut reg: ExtensionRegistry =
+    STD_REG.deepcopy_transformed(|ext, w| {
+        match ext.name() {
+            n if n == &int_ops::EXTENSION_ID => const_fold::int_ops::add_impls(ext, w),
+            _ => ()
+        }
+    });
+    for e in tket_extensions() {
+        reg.register(e);
+    }
+    reg
+};
 }
 
 /// Returns the extension definitions owned by the `tket` crate.
