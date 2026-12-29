@@ -1061,7 +1061,7 @@ checksum = "d45ed4d99334da2a2f221504e8ffc8ad09baf2a452b154465a976bfde697b004"
 [[package]]
 name = "hugr"
 version = "0.31.1"
-source = "git+file:///Users/alanlawrence/repos/hugr?rev=490bd562312552b4206e0fb6d696420267f4b120#490bd562312552b4206e0fb6d696420267f4b120"
+source = "git+https://github.com/Quantinuum/hugr?rev=70f384d5b09cbaf91e3a5de8bbbec7e790cbb819#70f384d5b09cbaf91e3a5de8bbbec7e790cbb819"
 dependencies = [
  "hugr-core",
  "hugr-llvm",
@@ -1071,7 +1071,7 @@ dependencies = [
 [[package]]
 name = "hugr-cli"
 version = "0.31.1"
-source = "git+file:///Users/alanlawrence/repos/hugr?rev=490bd562312552b4206e0fb6d696420267f4b120#490bd562312552b4206e0fb6d696420267f4b120"
+source = "git+https://github.com/Quantinuum/hugr?rev=70f384d5b09cbaf91e3a5de8bbbec7e790cbb819#70f384d5b09cbaf91e3a5de8bbbec7e790cbb819"
 dependencies = [
  "anyhow",
  "clap",
@@ -1092,7 +1092,7 @@ dependencies = [
 [[package]]
 name = "hugr-core"
 version = "0.31.1"
-source = "git+file:///Users/alanlawrence/repos/hugr?rev=490bd562312552b4206e0fb6d696420267f4b120#490bd562312552b4206e0fb6d696420267f4b120"
+source = "git+https://github.com/Quantinuum/hugr?rev=70f384d5b09cbaf91e3a5de8bbbec7e790cbb819#70f384d5b09cbaf91e3a5de8bbbec7e790cbb819"
 dependencies = [
  "base64",
  "delegate 0.13.5",
@@ -1127,7 +1127,7 @@ dependencies = [
 [[package]]
 name = "hugr-llvm"
 version = "0.31.1"
-source = "git+file:///Users/alanlawrence/repos/hugr?rev=490bd562312552b4206e0fb6d696420267f4b120#490bd562312552b4206e0fb6d696420267f4b120"
+source = "git+https://github.com/Quantinuum/hugr?rev=70f384d5b09cbaf91e3a5de8bbbec7e790cbb819#70f384d5b09cbaf91e3a5de8bbbec7e790cbb819"
 dependencies = [
  "anyhow",
  "cc",
@@ -1147,7 +1147,7 @@ dependencies = [
 [[package]]
 name = "hugr-model"
 version = "0.31.1"
-source = "git+file:///Users/alanlawrence/repos/hugr?rev=490bd562312552b4206e0fb6d696420267f4b120#490bd562312552b4206e0fb6d696420267f4b120"
+source = "git+https://github.com/Quantinuum/hugr?rev=70f384d5b09cbaf91e3a5de8bbbec7e790cbb819#70f384d5b09cbaf91e3a5de8bbbec7e790cbb819"
 dependencies = [
  "base64",
  "bumpalo",

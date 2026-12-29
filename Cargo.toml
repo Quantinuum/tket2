@@ -60,10 +60,11 @@ large_enum_variant = "allow"
 [patch.crates-io]
 
 # Uncomment to use unreleased versions of hugr
-hugr = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "490bd562312552b4206e0fb6d696420267f4b120" }
-hugr-core = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "490bd562312552b4206e0fb6d696420267f4b120" }
-hugr-cli = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "490bd562312552b4206e0fb6d696420267f4b120" }
-hugr-llvm = { git = "file:///Users/alanlawrence/repos/hugr", "rev" = "490bd562312552b4206e0fb6d696420267f4b120" }
+# Here pinned to branch acl/rm_const_fold_impls, https://github.com/Quantinuum/hugr/pull/3414
+hugr = { git = "https://github.com/Quantinuum/hugr", "rev" = "70f384d5b09cbaf91e3a5de8bbbec7e790cbb819" }
+hugr-core = { git = "https://github.com/Quantinuum/hugr", "rev" = "70f384d5b09cbaf91e3a5de8bbbec7e790cbb819" }
+hugr-cli = { git = "https://github.com/Quantinuum/hugr", "rev" = "70f384d5b09cbaf91e3a5de8bbbec7e790cbb819" }
+hugr-llvm = { git = "https://github.com/Quantinuum/hugr", "rev" = "70f384d5b09cbaf91e3a5de8bbbec7e790cbb819" }
 # portgraph = { git = "https://github.com/quantinuum/portgraph", rev = "68b96ac737e0c285d8c543b2d74a7aa80a18202c" }
 
 [workspace.dependencies]
