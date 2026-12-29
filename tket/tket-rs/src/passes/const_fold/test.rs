@@ -7,7 +7,9 @@ use hugr_core::extension::prelude::{
     ConstError, ConstString, MakeTuple, UnpackTuple, bool_t, const_ok, error_type, string_type,
     sum_with_error,
 };
+use hugr_core::extension::simple_op::MakeExtensionOp;
 use hugr_core::hugr::hugrmut::HugrMut;
+use hugr_core::hugr::internal::HugrMutInternals;
 use hugr_core::ops::constant::{CustomConst, CustomSerialized};
 use hugr_core::ops::{Const, OpTag, OpTrait, OpType, Tag, Value, handle::NodeHandle};
 use hugr_core::std_extensions::arithmetic::int_types::int_type;
@@ -15,7 +17,7 @@ use hugr_core::std_extensions::arithmetic::{
     conversions::ConvertOpDef,
     float_ops::FloatOps,
     float_types::{ConstF64, float64_type},
-    int_ops::IntOpDef,
+    int_ops::{self, IntOpDef},
     int_types::{ConstInt, INT_TYPES},
 };
 use hugr_core::std_extensions::collections::array::{ArrayOpBuilder, array_type_parametric};
@@ -31,13 +33,20 @@ use std::{
     sync::LazyLock,
 };
 
+use crate::extension::REGISTRY;
 use crate::passes::ComposablePass as _;
 use crate::passes::composable::{PassScope, Preserve, ValidatingPass, WithScope};
 use crate::passes::dataflow::{DFContext, PartialValue, partial_from_const};
 
 use super::{ConstFoldContext, ConstantFoldPass, ValueHandle};
 
-fn constant_fold_pass(h: &mut (impl HugrMut<Node = Node> + 'static)) {
+fn constant_fold_pass(h: &mut Hugr) {
+    let mut bytes = Vec::new();
+    h.store(&mut bytes, hugr::envelope::EnvelopeConfig::default())
+        .unwrap();
+
+    *h = Hugr::load(bytes.as_slice(), Some(&REGISTRY)).unwrap();
+
     let c = ConstantFoldPass::default();
     ValidatingPass::new(c).run(h).unwrap();
 }
@@ -1012,12 +1021,33 @@ fn test_fold_idiv_s() {
     // x2 := idiv_s(x0, x1);
     // output x2 == int_s<5>(-7);
     let mut build = DFGBuilder::new(noargfn(vec![INT_TYPES[5].clone()])).unwrap();
+    *build.hugr_mut().extensions_mut() = REGISTRY.to_owned();
     let x0 = build.add_load_const(Value::extension(ConstInt::new_s(5, -20).unwrap()));
     let x1 = build.add_load_const(Value::extension(ConstInt::new_u(5, 3).unwrap()));
     let x2 = build
         .add_dataflow_op(IntOpDef::idiv_s.with_log_width(5), [x0, x1])
         .unwrap();
     let mut h = build.finish_hugr_with_outputs(x2.outputs()).unwrap();
+    let args: Vec<(IncomingPort, Value)> = [
+        (0.into(), ConstInt::new_s(6, 10).unwrap().into()),
+        (1.into(), ConstInt::new_s(6, 2).unwrap().into()),
+    ]
+    .to_vec();
+
+    // The Hugr's extension registry knows the constant-folder
+    // (because of writing it into extensions_mut above)....
+    let ext = h.extensions().get(&int_ops::EXTENSION_ID).unwrap();
+    let op = ext.get_op(&IntOpDef::idiv_s.op_id()).unwrap();
+    let res = op.constant_fold(&[6.into()], &args);
+    assert_eq!(
+        res.unwrap(),
+        [(0.into(), ConstInt::new_s(6, 5).unwrap().into())]
+    );
+    // But the op has its own link to its own Extension and so does not
+    let op = h.get_optype(x2.node()).as_extension_op().unwrap().def();
+    let res = op.constant_fold(&[6.into()], &args);
+    assert_eq!(res, None);
+    // However if we roundtrip and load with REGISTRY constant folding will work
     constant_fold_pass(&mut h);
     let expected = Value::extension(ConstInt::new_s(5, -7).unwrap());
     assert_fully_folded(&h, &expected);
