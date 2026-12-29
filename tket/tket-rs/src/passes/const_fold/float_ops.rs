@@ -1,9 +1,28 @@
+use std::sync::Weak;
+use strum::IntoEnumIterator;
 use hugr::IncomingPort;
-use hugr::extension::{ConstFold, ConstFoldResult, OpDef, prelude::ConstString};
-use hugr::std_extensions::arithmetic::{float_ops::FloatOps, float_types::ConstF64};
+use hugr::extension::{ConstFold, Extension, ConstFoldResult, OpDef, prelude::ConstString, simple_op::MakeExtensionOp};
+use hugr::std_extensions::arithmetic::float_ops::{EXTENSION_ID, FloatOps};
+use hugr::std_extensions::arithmetic::float_types::ConstF64;
 use hugr::{ops::Value, types::TypeArg, utils::sorted_consts};
 
-pub(super) fn set_fold(op: &FloatOps, def: &mut OpDef) {
+pub(crate) fn add_impls(ext: &mut Extension, w: &Weak<Extension>) {
+    assert_eq!(ext.name(), &EXTENSION_ID);
+    for op in FloatOps::iter() {
+        let op_arc = ext.remove_op(op.op_id()).unwrap();
+        let op_def = ext
+            .add_op(
+                op_arc.name().clone(),
+                op_arc.description().to_string(),
+                op_arc.signature_func().clone(),
+                w,
+            )
+            .expect("Extension cannot contain OpDef as we just removed it");
+        set_fold(&op, op_def);
+    }
+}
+
+fn set_fold(op: &FloatOps, def: &mut OpDef) {
     use FloatOps::*;
 
     match op {

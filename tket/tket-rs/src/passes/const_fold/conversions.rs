@@ -1,15 +1,33 @@
+use std::sync::Weak;
+
 use hugr::IncomingPort;
 use hugr::extension::prelude::{ConstError, ConstString, ConstUsize, const_ok, error_type};
-use hugr::extension::{ConstFold, ConstFoldResult, OpDef};
+use hugr::extension::{ConstFold, ConstFoldResult, OpDef, Extension, simple_op::MakeExtensionOp};
 use hugr::ops::{Value, constant::get_single_input_value};
 use hugr::std_extensions::arithmetic::float_types::ConstF64;
-use hugr::std_extensions::arithmetic::int_types::INT_TYPES;
-use hugr::std_extensions::arithmetic::int_types::{ConstInt, get_log_width};
+use hugr::std_extensions::arithmetic::int_types::{INT_TYPES,ConstInt, get_log_width};
 use hugr::types::{ConstTypeError, TypeArg};
+use hugr::std_extensions::arithmetic::conversions::{ConvertOpDef, EXTENSION_ID};
+use strum::IntoEnumIterator;
 
-use hugr::std_extensions::arithmetic::conversions::ConvertOpDef;
+pub(crate) fn add_impls(ext: &mut Extension, w: &Weak<Extension>) {
+    assert_eq!(ext.name(), &EXTENSION_ID);
+    for op in ConvertOpDef::iter() {
+        let op_arc = ext.remove_op(op.op_id()).unwrap();
+        let op_def = ext
+            .add_op(
+                op_arc.name().clone(),
+                op_arc.description().to_string(),
+                op_arc.signature_func().clone(),
+                w,
+            )
+            .expect("Extension cannot contain OpDef as we just removed it");
+        set_fold(&op, op_def);
+    }
+}
 
-pub(super) fn set_fold(op: &ConvertOpDef, def: &mut OpDef) {
+
+fn set_fold(op: &ConvertOpDef, def: &mut OpDef) {
     use ConvertOpDef::*;
 
     match op {

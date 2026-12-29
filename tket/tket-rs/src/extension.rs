@@ -13,8 +13,8 @@ use hugr::extension::{
     CustomSignatureFunc, ExtensionId, ExtensionRegistry, SignatureError, Version,
 };
 use hugr::hugr::IdentList;
-use hugr::std_extensions::STD_REG;
-use hugr::std_extensions::arithmetic::int_ops;
+use hugr::std_extensions::{STD_REG, collections::list};
+use hugr::std_extensions::arithmetic::{int_ops, float_ops, conversions};
 use hugr::types::type_param::{TypeArg, TypeParam};
 use hugr::types::{PolyFuncType, PolyFuncTypeRV};
 use lazy_static::lazy_static;
@@ -64,6 +64,9 @@ pub static ref REGISTRY: ExtensionRegistry = {
     STD_REG.deepcopy_transformed(|ext, w| {
         match ext.name() {
             n if n == &int_ops::EXTENSION_ID => const_fold::int_ops::add_impls(ext, w),
+            n if n == &float_ops::EXTENSION_ID => const_fold::float_ops::add_impls(ext, w),
+            n if n == &conversions::EXTENSION_ID => const_fold::conversions::add_impls(ext, w),
+            n if n == &list::EXTENSION_ID => const_fold::list::add_impls(ext, w),
             _ => ()
         }
     });

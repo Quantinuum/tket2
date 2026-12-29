@@ -1,15 +1,32 @@
 //! Folding definitions for list operations.
-
+use std::sync::Weak;
+use strum::IntoEnumIterator;
 use hugr::extension::prelude::{
     ConstUsize, const_fail, const_none, const_ok, const_ok_tuple, const_some,
 };
-use hugr::extension::{ConstFold, ConstFoldResult, OpDef};
+use hugr::extension::{Extension, ConstFold, ConstFoldResult, OpDef, simple_op::MakeExtensionOp};
 use hugr::types::{Type, type_param::TypeArg};
 use hugr::{IncomingPort, ops::Value, utils::sorted_consts};
+use hugr::std_extensions::collections::list::{ListOp, ListValue, EXTENSION_ID};
 
-use hugr::std_extensions::collections::list::{ListOp, ListValue};
+pub(crate) fn add_impls(ext: &mut Extension, w: &Weak<Extension>) {
+    assert_eq!(ext.name(), &EXTENSION_ID);
+    for op in ListOp::iter() {
+        let op_arc = ext.remove_op(op.op_id()).unwrap();
+        let op_def = ext
+            .add_op(
+                op_arc.name().clone(),
+                op_arc.description().to_string(),
+                op_arc.signature_func().clone(),
+                w,
+            )
+            .expect("Extension cannot contain OpDef as we just removed it");
+        set_fold(&op, op_def);
+    }
+}
 
-pub(super) fn set_fold(op: &ListOp, def: &mut OpDef) {
+
+fn set_fold(op: &ListOp, def: &mut OpDef) {
     match op {
         ListOp::pop => def.set_constant_folder(PopFold),
         ListOp::push => def.set_constant_folder(PushFold),
